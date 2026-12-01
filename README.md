@@ -11,6 +11,17 @@
 
 [Landing page](https://hardware-studio.vercel.app/) · [Workspace](https://hardware-studio.vercel.app/studio) · [Product README](PRODUCT.md) · [Diagnosis & restructure](docs/research/HARDWARE_STUDIO_PRODUCT_DIAGNOSIS_AND_RESTRUCTURE.md) · [Status](docs/CURRENT_STATUS.md) · [Roadmap](docs/ROADMAP.md)
 
+
+[![GitHub stars](https://img.shields.io/github/stars/Ankit6149/hardware-studio?style=flat)](https://github.com/Ankit6149/hardware-studio/stargazers)
+[![License: MIT](https://img.shields.io/github/license/Ankit6149/hardware-studio?style=flat)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/Ankit6149/hardware-studio?style=flat)](https://github.com/Ankit6149/hardware-studio/commits/master)
+[![Live demo](https://img.shields.io/badge/demo-live_on_Vercel-black?style=flat)](https://hardware-studio.vercel.app/studio)
+
+**Try it now - no install:** [hardware-studio.vercel.app/studio](https://hardware-studio.vercel.app/studio)
+Drop a KiCad BOM CSV into Import & Freeze and freeze your first revision.
+If this saves you from one wrong-revision fab order, a star helps other
+hardware builders find it.
+
 </div>
 
 ---
@@ -18,7 +29,7 @@
 > [!IMPORTANT]
 > Hardware Studio is in active development. The Import→Freeze→Build→Test→Pack
 > loop, format parsers, checks, STEP/GLB/Gerber viewers, and Builder are real
-> and proven by `npm test` locally. Native schematic/CAD editing and
+> 1,000+ automated tests, with import-parse-freeze verified end-to-end in a real browser (below). Native schematic/CAD editing and
 > fabrication-order submission are still in progress. Outputs require
 > qualified engineering review before manufacturing.
 
@@ -37,6 +48,16 @@ records, or it is labelled incomplete.
 
 Studio routes are path-based and shareable (`/studio/import`,
 `/studio/builder`, `/studio/bridge`, `/studio/build-test-pack`).
+
+Import a KiCad BOM, get it parsed and checked, then freeze a hash-sealed
+revision — captured from the real app:
+
+![Frozen revision in Import & Freeze](docs/screenshots/studio-frozen.png)
+
+Builder Mode composes verified ESP32-C3 blocks into a netlist that is
+re-parsed and ERC-checked live:
+
+![Builder Mode](docs/screenshots/studio-builder.png)
 
 ## Features that exist today
 
