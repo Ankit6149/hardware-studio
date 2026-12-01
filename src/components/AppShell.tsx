@@ -25,7 +25,13 @@ import { FactoryPackageBuilder } from './FactoryPackageBuilder';
 import { RevisionsStudio } from './revisions/RevisionsStudio';
 import { ProductStudio } from './product/ProductStudio';
 import { FirmwareStudio } from './firmware/FirmwareStudio';
-import { StudioBuildMap } from './studio/StudioBuildMap';
+import { ImportFreezeWorkbench } from './studio/ImportFreezeWorkbench';
+import { BuildTestPackWorkbench } from './studio/BuildTestPackWorkbench';
+import { BridgeWorkbench } from './studio/BridgeWorkbench';
+import { BuilderWorkbench } from './studio/BuilderWorkbench';
+import { LifecycleRail } from './studio/LifecycleRail';
+import { RecordInspector } from './studio/RecordInspector';
+import { buildStudioUrl, parseStudioView } from '../lib/deepLink';
 import { EngineeringContextBar } from './studio/EngineeringContextBar';
 import { UnifiedBOMWorkbench } from './studio/UnifiedBOMWorkbench';
 import { UnifiedBoardDRCWorkbench } from './studio/UnifiedBoardDRCWorkbench';
@@ -42,6 +48,10 @@ function renderSurface(surface: NavigationSurface, viewId: string): React.ReactN
 
   switch (surface) {
     case 'dashboard': return <ProjectDashboard />;
+    case 'import-freeze': return <ImportFreezeWorkbench />;
+    case 'build-test-pack': return <BuildTestPackWorkbench />;
+    case 'bridge': return <BridgeWorkbench />;
+    case 'builder': return <BuilderWorkbench />;
     case 'legacy-blueprint': return <BlueprintCanvas />;
     case 'product-studio': return <ProductStudio initialMode={viewId} />;
     case 'readiness': return <ReadinessDashboard />;
@@ -101,7 +111,10 @@ export const AppShell: React.FC = () => {
   useEffect(() => {
     loadProjectFromLocalStorage();
     try {
-      if (window.sessionStorage.getItem(RECOVER_TO_DASHBOARD_KEY) === '1') {
+      const deepLinkedView = parseStudioView(window.location.search);
+      if (deepLinkedView !== null) {
+        setActiveView(deepLinkedView);
+      } else if (window.sessionStorage.getItem(RECOVER_TO_DASHBOARD_KEY) === '1') {
         window.sessionStorage.removeItem(RECOVER_TO_DASHBOARD_KEY);
         setActiveView('dashboard');
       }
@@ -111,6 +124,15 @@ export const AppShell: React.FC = () => {
     const timer = setTimeout(() => setMounted(true), 0);
     return () => clearTimeout(timer);
   }, [loadProjectFromLocalStorage, setActiveView]);
+
+  // Keep the URL shareable: /studio?view=<id> mirrors the active view.
+  useEffect(() => {
+    if (!mounted) return;
+    const url = buildStudioUrl(activeView, window.location.search);
+    if ((window.location.pathname + window.location.search) !== url) {
+      window.history.replaceState(null, '', url);
+    }
+  }, [activeView, mounted]);
 
   useEffect(() => {
     if (!['failed', 'unavailable', 'memory-fallback'].includes(storageHealth.status)) return;
@@ -150,7 +172,7 @@ export const AppShell: React.FC = () => {
       <div className="relative flex min-h-0 flex-1">
         <Sidebar />
         <main className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-          <StudioBuildMap />
+          <LifecycleRail />
           <EngineeringContextBar />
           {activeHiddenDomain && (
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-amber-950">
@@ -171,7 +193,7 @@ export const AppShell: React.FC = () => {
                 <UnavailableWorkspace viewId={activeView} onReturn={() => setActiveView('dashboard')} />
               )}
             </div>
-            {isCanvasView && <PropertiesPanel />}
+            {isCanvasView ? <PropertiesPanel /> : <RecordInspector />}
           </div>
           <ReviewWarnings />
         </main>

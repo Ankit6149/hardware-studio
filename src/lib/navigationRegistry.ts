@@ -42,6 +42,10 @@ export type NavigationIconKey =
 
 export type NavigationSurface =
   | 'dashboard'
+  | 'import-freeze'
+  | 'build-test-pack'
+  | 'bridge'
+  | 'builder'
   | 'legacy-blueprint'
   | 'product-studio'
   | 'readiness'
@@ -113,6 +117,10 @@ export const navigationDomains: readonly NavigationDomain[] = [
     purpose: 'Project health, progress, and release blockers.',
     items: [
       item('dashboard', 'Project Dashboard', 'See project health, next actions, and current blockers.', 'dashboard', 'dashboard', 'HOME'),
+      item('import-freeze', 'Import & Freeze', 'Import real BOM, CPL, and design files, verify them, and freeze a hash-pinned revision.', 'exports', 'import-freeze', 'REV'),
+      item('build-test-pack', 'Build, Test & Pack', 'Create builds and units against a frozen revision, record gated test evidence, and evaluate the factory pack.', 'factory-package', 'build-test-pack', 'BLD'),
+      item('bridge', 'Device Bridge', 'Build and flash real hardware through the local bridge and stamp each unit with its exact firmware hash.', 'firmware', 'bridge', 'DEV'),
+      item('builder', 'Builder Mode', 'Compose tested reference blocks into a real KiCad netlist and BOM, and generate a verified enclosure panel DXF.', 'components', 'builder', 'BLK'),
       item('product-studio', 'Product Workspace', 'Open the connected Product Design, Requirements, and Architecture workbenches.', 'product', 'product-studio', 'WORK'),
       item('readiness', 'Release Readiness', 'Review evidence, unresolved findings, and release blockers.', 'readiness', 'readiness', 'GATE'),
     ],

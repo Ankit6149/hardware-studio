@@ -93,7 +93,8 @@ describe('golden-path regression guards', () => {
 
   it('mounts one persistent build map and shared engineering context above workbenches', () => {
     const appShell = source('../components/AppShell.tsx');
-    expect(appShell).toContain('<StudioBuildMap />');
+    expect(appShell).toContain('<LifecycleRail />');
+    expect(appShell).not.toContain('<StudioBuildMap />');
     expect(appShell).toContain('<EngineeringContextBar />');
     expect(appShell).toContain('UnifiedComponentLibraryWorkbench');
     expect(appShell).toContain('UnifiedSchematicWorkbench');

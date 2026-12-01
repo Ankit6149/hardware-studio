@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useProjectStore } from '../store/projectStore';
 import { useStudioContextStore } from '../store/studioContextStore';
 import { BoardItem, BoardComponent } from '../types';
@@ -35,15 +35,15 @@ export const BoardStudio: React.FC = () => {
   } = useProjectStore();
 
   const { activeBoardId, setActiveBoard } = useStudioContextStore();
-  const [activeTab, setActiveTab] = useState<'boards' | 'components'>('boards');
-
-  useEffect(() => {
-    if (activeView === 'board-components') {
-      setActiveTab('components');
-    } else if (activeView === 'board-studio') {
-      setActiveTab('boards');
-    }
-  }, [activeView]);
+  const [tabOverride, setTabOverride] = useState<'boards' | 'components' | null>(null);
+  const [prevActiveView, setPrevActiveView] = useState(activeView);
+  if (prevActiveView !== activeView) {
+    setPrevActiveView(activeView);
+    setTabOverride(null);
+  }
+  const activeTab: 'boards' | 'components' =
+    tabOverride ?? (activeView === 'board-components' ? 'components' : 'boards');
+  const setActiveTab = setTabOverride;
 
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
   
@@ -316,7 +316,7 @@ export const BoardStudio: React.FC = () => {
                     <label className="block text-slate-300 font-semibold mb-1">Board Type</label>
                     <select
                       value={boardType}
-                      onChange={(e) => setBoardType(e.target.value as any)}
+                      onChange={(e) => setBoardType(e.target.value as BoardItem['boardType'])}
                       className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white focus:border-indigo-500 focus:outline-none"
                     >
                       <option value="Main PCB">Main PCB</option>
@@ -331,7 +331,7 @@ export const BoardStudio: React.FC = () => {
                     <label className="block text-slate-300 font-semibold mb-1">Substrate</label>
                     <select
                       value={substrate}
-                      onChange={(e) => setSubstrate(e.target.value as any)}
+                      onChange={(e) => setSubstrate(e.target.value as BoardItem['substrate'])}
                       className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white focus:border-indigo-500 focus:outline-none"
                     >
                       <option value="FR4">FR4</option>
@@ -403,7 +403,7 @@ export const BoardStudio: React.FC = () => {
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
               {boardComponents.length === 0 ? (
                 <div className="grid h-48 place-items-center rounded-lg border border-dashed border-slate-800 text-center text-xs text-slate-500">
-                  No SMT components assigned to board layout. Use "Sync Components from BOM" or create parts.
+                  No SMT components assigned to board layout. Use &quot;Sync Components from BOM&quot; or create parts.
                 </div>
               ) : (
                 boardComponents.map((c) => (
