@@ -45,6 +45,7 @@ Green means: lint 0 errors, typecheck, full Vitest suite, production build.
   status derived from records; legacy studios grouped underneath during
   migration.
 - Overview workbenches: Builder Mode, Import & Freeze, Build/Test/Pack,
-  Device Bridge. Incumbent identity: white/slate, Inter/system stack,
-  `src/ui/` primitives; one card shell per task; blockers inline and
-  clickable; no decorative colour system beyond incumbent status hues.
+  Device Bridge. Incumbent identity: warm architectural system captured in
+  `DESIGN.md` (drafting-paper surfaces, ink text, sharp corners,
+  Inter/system stack, `src/ui/` primitives); one card shell per task;
+  blockers inline and clickable; status colour only, no decoration.
