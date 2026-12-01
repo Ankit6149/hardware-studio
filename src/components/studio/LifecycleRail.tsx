@@ -2,6 +2,8 @@
 
 import React, { useEffect } from 'react';
 import { CheckCircle2, Circle, type LucideIcon } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import { HS_EASE } from '../../ui/motion';
 import { useProjectStore } from '../../store/projectStore';
 import { useRecordStore } from '../../store/recordStore';
 
@@ -19,6 +21,7 @@ interface Stage {
  * bundle. Status is evidence from records, never a score.
  */
 export const LifecycleRail: React.FC = () => {
+  const reduceMotion = useReducedMotion();
   const activeView = useProjectStore((s) => s.activeView);
   const setActiveView = useProjectStore((s) => s.setActiveView);
   const bundle = useRecordStore((s) => s.bundle);
@@ -67,6 +70,8 @@ export const LifecycleRail: React.FC = () => {
   ];
 
   const Icon = (done: boolean): LucideIcon => (done ? CheckCircle2 : Circle);
+  const doneCount = stages.filter((s) => s.done).length;
+  const progress = stages.length === 0 ? 0 : doneCount / stages.length;
 
   // Legacy discipline studios, grouped under the lifecycle stage they serve.
   // They remain available during migration; new work lands in the stage views.
@@ -116,19 +121,35 @@ export const LifecycleRail: React.FC = () => {
                 type="button"
                 onClick={() => setActiveView(stage.viewId)}
                 aria-current={active ? 'step' : undefined}
-                className={`inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 ${
-                  active ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                className={`relative inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 ${
+                  active ? 'text-white' : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                <StageIcon className={`h-3.5 w-3.5 ${stage.done && !active ? 'text-emerald-600' : ''}`} />
-                {stage.label}
-                <span className={active ? 'text-slate-300' : 'text-slate-400'}>{stage.hint}</span>
+                {active ? (
+                  <motion.span
+                    layoutId="lifecycle-active-stage"
+                    className="absolute inset-0 bg-slate-900"
+                    transition={{ duration: reduceMotion ? 0 : 0.25, ease: HS_EASE }}
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <StageIcon className={`relative h-3.5 w-3.5 ${stage.done && !active ? 'text-emerald-700' : ''}`} />
+                <span className="relative">{stage.label}</span>
+                <span className={`relative tabular-nums ${active ? 'text-slate-300' : 'text-slate-500'}`}>{stage.hint}</span>
               </button>
               {i < stages.length - 1 ? <span aria-hidden className="text-slate-300">→</span> : null}
             </li>
           );
         })}
       </ol>
+      <div className="mt-1.5 h-0.5 w-full bg-slate-200" role="presentation">
+        <motion.div
+          className="h-full origin-left bg-slate-900"
+          initial={false}
+          animate={{ scaleX: progress }}
+          transition={{ duration: reduceMotion ? 0 : 0.4, ease: HS_EASE }}
+        />
+      </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
         {studioGroups.map((group) => (
           <span key={group.label} className="inline-flex flex-wrap items-center gap-1">

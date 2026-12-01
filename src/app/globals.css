@@ -326,3 +326,57 @@ textarea {
     page-break-inside: avoid;
   }
 }
+
+/* Motion system: state and continuity only. One easing, short durations. */
+:root {
+  --hs-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --hs-motion-feedback: 120ms;
+  --hs-motion-state: 200ms;
+  --hs-motion-view: 320ms;
+}
+
+/* Landing focal moment: PCB traces route themselves on load.
+   pathLength=1 makes dash math length-independent. */
+.hs-trace {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: hs-trace-draw 1.8s var(--hs-ease-out) 0.25s forwards;
+}
+
+.hs-trace-late {
+  animation-delay: 0.7s;
+}
+
+@keyframes hs-trace-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+.hs-via {
+  opacity: 0;
+  animation: hs-via-in 0.3s var(--hs-ease-out) forwards;
+}
+
+@keyframes hs-via-in {
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-trace {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .hs-via {
+    animation: none;
+    opacity: 1;
+  }
+
+  .react-flow__edge.selected .react-flow__edge-path {
+    animation: none;
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
+}
+

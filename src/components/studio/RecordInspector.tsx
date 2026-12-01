@@ -8,7 +8,7 @@ import { useRecordStore } from '../../store/recordStore';
 const ROW: React.FC<{ label: string; value: string }> = ({ label, value }) => (
   <div className="flex items-baseline justify-between gap-3 py-0.5">
     <dt className="text-slate-500">{label}</dt>
-    <dd className="text-right font-medium text-slate-900">{value}</dd>
+    <dd className="text-right font-medium tabular-nums text-slate-900">{value}</dd>
   </div>
 );
 

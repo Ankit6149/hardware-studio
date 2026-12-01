@@ -262,7 +262,7 @@ export const ImportFreezeWorkbench: React.FC = () => {
   return (
     <section className="min-h-0 flex-1 overflow-y-auto bg-slate-50 px-4 py-4">
       <div className="mx-auto max-w-6xl">
-        <h1 className="text-base font-semibold tracking-tight text-slate-950">Import &amp; Freeze</h1>
+        <h1 className="text-lg font-semibold tracking-[-0.02em] text-slate-950">Import &amp; Freeze</h1>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
           Bring real design files for <span className="font-medium text-slate-800">{projectName}</span> in,
           verify them, and freeze an immutable revision pinned by SHA-256. Files are parsed and

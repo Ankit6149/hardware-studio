@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { LandingSectionLink } from '../components/landing/LandingSectionLink';
+import { Reveal } from '../ui/motion';
 
 const disciplines = [
   { icon: Network, label: 'Product', detail: 'Requirements + architecture' },
@@ -67,7 +68,7 @@ export default function Home() {
             <div className="flex items-center gap-2 text-[9px] font-semibold uppercase tracking-[0.15em] text-black/42">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-600" /> Engineering platform in active development
             </div>
-            <h1 className="mt-5 max-w-[980px] text-[clamp(3.25rem,7.2vw,7.4rem)] font-semibold leading-[0.9] tracking-[-0.062em]">
+            <h1 className="mt-5 max-w-[980px] text-[clamp(3.25rem,7.2vw,7.4rem)] font-semibold leading-[0.9] tracking-[-0.04em]">
               One physical product.
               <span className="block text-black/34">Every discipline connected.</span>
             </h1>
@@ -107,7 +108,7 @@ export default function Home() {
             <h2 className="mt-4 text-[2.25rem] font-semibold leading-[0.98] tracking-[-0.05em] sm:text-[3rem]">A component should look right for the job you are doing.</h2>
             <p className="mt-5 text-[13px] leading-7 text-white/50 sm:text-[14px]">The architecture role, schematic symbol, PCB footprint, mechanical package, firmware mapping, and validation record are different representations of the same thing. Hardware Studio keeps their identity connected without pretending they are interchangeable.</p>
           </div>
-          <div className="grid border border-white/12 bg-[#191816] sm:grid-cols-2">
+          <Reveal className="grid border border-white/12 bg-[#191816] sm:grid-cols-2">
             {chain.map(([name, detail, kind], index) => (
               <div key={name} className={`min-h-[116px] p-4 ${index % 2 ? 'sm:border-l sm:border-white/10' : ''} ${index >= 2 ? 'border-t border-white/10' : ''}`}>
                 <div className="text-[8px] font-semibold uppercase tracking-[0.13em] text-white/28">{name}</div>
@@ -115,7 +116,7 @@ export default function Home() {
                 <div className="mt-2 font-mono text-[8px] text-white/30">{kind}</div>
               </div>
             ))}
-          </div>
+          </Reveal>
         </div>
       </section>
 
@@ -126,7 +127,7 @@ export default function Home() {
             <h2 className="mt-3 text-[2.2rem] font-semibold leading-[1] tracking-[-0.05em] sm:text-[2.8rem]">The product grows. The mental model stays stable.</h2>
             <p className="mt-5 text-[13px] leading-7 text-black/52">A sensor node can stay shallow. A robot or machine can expand into subsystems and assemblies. The same hierarchy scales without forcing the whole product onto one giant canvas.</p>
           </div>
-          <ProductHierarchy />
+          <Reveal><ProductHierarchy /></Reveal>
         </div>
       </section>
 
@@ -136,7 +137,7 @@ export default function Home() {
             <div className="flex items-center gap-2 text-[9px] font-semibold uppercase tracking-[0.16em] text-black/40"><ShieldCheck size={13} /> Engineering truth</div>
             <h2 className="mt-3 text-[2rem] font-semibold leading-[1.02] tracking-[-0.048em] sm:text-[2.5rem]">Connected does not mean guessed.</h2>
           </div>
-          <div className="border border-black/12 bg-[#f4f1e9]">
+          <Reveal className="border border-black/12 bg-[#f4f1e9]">
             {[
               'Unknown physical geometry stays unresolved instead of becoming fabricated dimensions.',
               'Generated content is a proposal until it has evidence, review, or authoritative source data.',
@@ -145,7 +146,7 @@ export default function Home() {
             ].map((truth, index) => (
               <div key={truth} className={`flex gap-3 px-4 py-4 text-[11px] leading-5 text-black/58 sm:px-5 sm:text-[12px] ${index ? 'border-t border-black/10' : ''}`}><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-black/55" /><span>{truth}</span></div>
             ))}
-          </div>
+          </Reveal>
         </div>
       </section>
 
@@ -189,9 +190,9 @@ function TechnicalBoard() {
           {[[112,110,'R1'],[112,140,'C4'],[112,170,'C5'],[364,120,'R8'],[364,152,'C9'],[350,288,'R12'],[350,314,'C12']].map(([x,y,label]) => <g key={String(label)} transform={`translate(${x} ${y})`}><rect width="34" height="13" fill="#c9b37c" /><rect x="9" width="16" height="13" fill="#4b4437" /><text x="17" y="27" textAnchor="middle" fill="#aaa59a" fontSize="7">{label}</text></g>)}
           <g transform="translate(170 315)">{Array.from({length:6}).map((_,i)=><circle key={i} cx={i*20} cy="0" r="5" fill="#d5b96e" stroke="#f3f0e8" strokeWidth="1" />)}<text x="50" y="24" textAnchor="middle" fill="#aaa59a" fontSize="8">SWD</text></g>
 
-          <path d="M86 176H150V130H202M346 146H397M346 186H392V136H405M345 222H420V266M478 290H520V230H545M146 116H176V84H430V100M160 322H90V255H20" fill="none" stroke="#d9b85f" strokeWidth="3" />
-          <path d="M86 188H168V262H210M346 204H375V300H400M478 300H520V350H298V248" fill="none" stroke="#7db098" strokeWidth="2.4" />
-          {[[150,130],[392,136],[420,266],[168,262],[375,300],[520,350]].map(([x,y]) => <g key={`${x}-${y}`}><circle cx={x} cy={y} r="5" fill="#d9b85f" stroke="#0f0f0e" strokeWidth="2" /></g>)}
+          <path className="hs-trace" pathLength={1} d="M86 176H150V130H202M346 146H397M346 186H392V136H405M345 222H420V266M478 290H520V230H545M146 116H176V84H430V100M160 322H90V255H20" fill="none" stroke="#d9b85f" strokeWidth="3" />
+          <path className="hs-trace hs-trace-late" pathLength={1} d="M86 188H168V262H210M346 204H375V300H400M478 300H520V350H298V248" fill="none" stroke="#7db098" strokeWidth="2.4" />
+          {[[150,130],[392,136],[420,266],[168,262],[375,300],[520,350]].map(([x,y], viaIndex) => <g key={`${x}-${y}`} className="hs-via" style={{ animationDelay: `${0.9 + viaIndex * 0.18}s` }}><circle cx={x} cy={y} r="5" fill="#d9b85f" stroke="#0f0f0e" strokeWidth="2" /></g>)}
 
           <path d="M0 420H560M0 413v14M560 413v14" stroke="#bdb8ae" strokeWidth="1" /><text x="280" y="446" textAnchor="middle" fill="#bdb8ae" fontSize="10">84.00 mm</text>
           <path d="M590 0V390M583 0h14M583 390h14" stroke="#bdb8ae" strokeWidth="1" /><text x="612" y="202" fill="#bdb8ae" fontSize="10" transform="rotate(90 612 202)">58.00 mm</text>

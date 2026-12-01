@@ -29,6 +29,7 @@ import { BridgeWorkbench } from './studio/BridgeWorkbench';
 import { BuilderWorkbench } from './studio/BuilderWorkbench';
 import { LifecycleRail } from './studio/LifecycleRail';
 import { RecordInspector } from './studio/RecordInspector';
+import { ViewTransition } from '../ui/motion';
 
 function renderSurface(surface: NavigationSurface, viewId: string): React.ReactNode {
   if (ELECTRONICS_WORKSPACE_VIEW_IDS.has(viewId)) return <ElectronicsWorkspace />;
@@ -197,7 +198,9 @@ export const AppShell: React.FC = () => {
           <div className="relative flex min-h-0 flex-1">
             {showVisualizer && <ProductVisualizer />}
             <div className="relative flex h-full min-w-0 flex-1 flex-col">
-              {activeNavigationItem ? renderSurface(activeNavigationItem.surface, activeView) : <UnavailableWorkspace viewId={activeView} onReturn={() => setActiveView('dashboard')} />}
+              <ViewTransition viewKey={activeView} className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
+                {activeNavigationItem ? renderSurface(activeNavigationItem.surface, activeView) : <UnavailableWorkspace viewId={activeView} onReturn={() => setActiveView('dashboard')} />}
+              </ViewTransition>
             </div>
             {isCanvasView ? <PropertiesPanel /> : <RecordInspector />}
           </div>
