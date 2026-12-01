@@ -1,493 +1,228 @@
+import React from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
-  Blocks,
   Box,
-  Braces,
-  CheckCircle2,
-  ChevronRight,
+  Check,
   CircuitBoard,
   Code2,
   Cpu,
   GitBranch,
-  LockKeyhole,
   Network,
   PackageCheck,
-  ShieldAlert,
-  Sparkles,
-  Workflow,
-  Wrench,
-  XCircle,
+  ShieldCheck,
 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
+import { LandingSectionLink } from '../components/landing/LandingSectionLink';
 
-const workbenches = [
-  {
-    icon: Blocks,
-    name: 'Product',
-    description: 'Requirements, architecture, interfaces, risks, and decisions in one traceable system.',
-    items: ['Requirements', 'Architecture', 'Interfaces', 'Risk register'],
-  },
-  {
-    icon: Box,
-    name: 'Mechanical',
-    description: '2D layouts, enclosure intent, assemblies, clearances, dimensions, and future parametric geometry.',
-    items: ['Sketch & layout', 'Enclosure', 'Assembly', '3D checks'],
-  },
-  {
-    icon: CircuitBoard,
-    name: 'Electronics',
-    description: 'Component definitions, schematic connectivity, board layout, rules, and manufacturing drafts.',
-    items: ['Components', 'Schematic', 'PCB', 'DRC / ERC'],
-  },
-  {
-    icon: Code2,
-    name: 'Firmware',
-    description: 'Hardware mappings, state machines, source files, builds, upload workflows, and device logs.',
-    items: ['Source workspace', 'State machines', 'Builds', 'Hardware map'],
-  },
-  {
-    icon: PackageCheck,
-    name: 'Validate',
-    description: 'Evidence-backed EVT, DVT, PVT, factory QA, retests, and requirement coverage.',
-    items: ['Test plans', 'Measurements', 'Evidence', 'Retest history'],
-  },
-  {
-    icon: GitBranch,
-    name: 'Release',
-    description: 'Revisions, branches, approvals, blueprints, manufacturing packages, and immutable releases.',
-    items: ['Versions', 'Branches', 'Blueprints', 'Factory handoff'],
-  },
-];
+const disciplines = [
+  { icon: Network, label: 'Product', detail: 'Requirements + architecture' },
+  { icon: Cpu, label: 'Electronics', detail: 'Parts + schematic' },
+  { icon: CircuitBoard, label: 'PCB', detail: 'Placement + routing' },
+  { icon: Box, label: 'Mechanical', detail: 'Geometry + assembly' },
+  { icon: Code2, label: 'Firmware', detail: 'Mapping + source' },
+  { icon: PackageCheck, label: 'Validation', detail: 'Evidence + release' },
+] as const;
 
-const principles = [
-  {
-    icon: Network,
-    title: 'One product graph',
-    body: 'A component should connect its requirement, symbol, pins, footprint, package, firmware mapping, tests, BOM, and release state.',
-  },
-  {
-    icon: LockKeyhole,
-    title: 'Local-first direction',
-    body: 'Projects should remain usable locally, with machine actions mediated by an explicit approval-based bridge.',
-  },
-  {
-    icon: Workflow,
-    title: 'Intent-driven workflows',
-    body: 'Engineering operations should be expressed as meaningful commands—not fragile mouse automation or disconnected form edits.',
-  },
-  {
-    icon: GitBranch,
-    title: 'Reversible by default',
-    body: 'Changes should be versioned, reviewable, undoable, traceable, and safe to apply through both the UI and MCP tools.',
-  },
-];
-
-const foundations = [
-  'A multi-workbench product workspace and canonical project model',
-  'Early product, mechanical, schematic, PCB, firmware, validation, and release surfaces',
-  'A WebGL product view and initial geometry and collision foundations',
-  'Local PlatformIO bridge foundations with explicit approval concepts',
-  'MCP server foundations for future direct engineering operations',
-  'Blueprint, manufacturing-draft, readiness, and project export foundations',
-];
-
-const notReady = [
-  'The base engineering engines are not complete or fully integrated',
-  'PCB routing, connectivity, DRC, and manufacturing isolation need substantial work',
-  'Mechanical tools are not a production parametric CAD system',
-  'MCP does not yet safely control the complete live project workflow',
-  'Revision, release, validation, and firmware workflows are still under construction',
-  'Generated fabrication files must not be treated as production-ready outputs',
-];
+const chain = [
+  ['Architecture', 'Environmental sensing function', 'semantic role'],
+  ['Schematic', 'U3 · BME280 · I²C', 'electrical symbol'],
+  ['PCB', 'U3 · LGA-8 · 8 pads', 'physical footprint'],
+  ['Mechanical', '2.5 × 2.5 mm package', 'physical envelope'],
+  ['Firmware', 'env_sensor / i2c0', 'implementation mapping'],
+  ['Validation', 'DVT-ENV-04', 'measured evidence'],
+] as const;
 
 export default function Home() {
   return (
-    <main className="min-h-screen overflow-x-hidden bg-[#f3f0e8] text-[#11110f] selection:bg-[#11110f] selection:text-[#f3f0e8]">
-      <header className="sticky top-0 z-50 border-b border-black/10 bg-[#f3f0e8]/90 backdrop-blur-xl">
-        <div className="mx-auto flex h-12 max-w-[1120px] items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-2" aria-label="Hardware Studio home">
-            <BrandMark className="h-7 w-7" />
+    <main className="min-h-screen overflow-x-hidden bg-[#efede7] pt-14 text-[#11110f] selection:bg-[#11110f] selection:text-[#f4f1e9]">
+      <header className="fixed inset-x-0 top-0 z-50 border-b border-black/10 bg-[#efede7]/96 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link href="/" className="flex items-center gap-2.5" aria-label="Hardware Studio home">
+            <BrandMark className="h-8 w-8" />
             <div>
-              <div className="text-[12px] font-semibold tracking-[-0.02em]">Hardware Studio</div>
-              <div className="mt-0.5 text-[7px] uppercase tracking-[0.17em] text-black/40">
-                Connected engineering workspace
-              </div>
+              <div className="text-[13px] font-semibold tracking-[-0.025em]">Hardware Studio</div>
+              <div className="mt-0.5 hidden text-[8px] font-medium uppercase tracking-[0.15em] text-black/38 sm:block">Connected product engineering</div>
             </div>
           </Link>
 
-          <nav className="hidden items-center gap-5 text-[10px] font-medium text-black/55 lg:flex">
-            <a href="#vision" className="transition-colors hover:text-black">Vision</a>
-            <a href="#workbenches" className="transition-colors hover:text-black">Workbenches</a>
-            <a href="#architecture" className="transition-colors hover:text-black">Architecture</a>
-            <a href="#status" className="transition-colors hover:text-black">Status</a>
+          <nav className="hidden items-center gap-7 text-[11px] font-medium text-black/50 lg:flex" aria-label="Landing navigation">
+            <LandingSectionLink targetId="system" className="transition-colors hover:text-black">System</LandingSectionLink>
+            <LandingSectionLink targetId="workflow" className="transition-colors hover:text-black">Workflow</LandingSectionLink>
+            <LandingSectionLink targetId="truth" className="transition-colors hover:text-black">Engineering truth</LandingSectionLink>
           </nav>
 
-          <Link
-            href="/studio"
-            className="group inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white/55 px-3 py-1.5 text-[10px] font-semibold transition hover:border-black/30 hover:bg-white sm:text-[11px]"
-          >
-            Development build
-            <ArrowRight size={12} className="transition-transform group-hover:translate-x-0.5" />
-          </Link>
+          <div className="flex items-center gap-1.5">
+            <a href="https://github.com/Ankit6149/hardware-studio" target="_blank" rel="noreferrer" className="hidden h-9 items-center px-3 text-[10px] font-semibold text-black/54 transition hover:bg-black/[0.04] hover:text-black sm:inline-flex">GitHub</a>
+            <Link href="/studio" className="group inline-flex h-9 items-center gap-2 bg-[#11110f] px-3.5 text-[10px] font-semibold text-[#f4f1e9] transition hover:bg-black">
+              Open Studio <ArrowRight size={13} className="transition-transform group-hover:translate-x-0.5" />
+            </Link>
+          </div>
         </div>
       </header>
 
-      <section className="relative mx-auto max-w-[1120px] px-4 pb-10 pt-8 sm:px-6 sm:pb-12 sm:pt-10 lg:px-8 lg:pb-14 lg:pt-12">
-        <div className="pointer-events-none absolute left-1/2 top-0 h-[340px] w-[650px] max-w-[110vw] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.78),rgba(255,255,255,0)_68%)]" />
-
-        <div className="relative grid items-center gap-8 lg:grid-cols-[0.94fr_1.06fr] lg:gap-10">
-          <div className="max-w-[540px]">
-            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-amber-900/20 bg-amber-100/55 px-2.5 py-1 text-[8px] font-semibold uppercase tracking-[0.14em] text-amber-950 sm:text-[10px]">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-600" />
-              Foundation under active construction
+      <section className="border-b border-black/10">
+        <div className="mx-auto max-w-[1380px] px-4 pb-10 pt-12 sm:px-6 sm:pb-14 sm:pt-16 lg:px-8 lg:pb-16 lg:pt-20">
+          <div className="max-w-[980px]">
+            <div className="flex items-center gap-2 text-[9px] font-semibold uppercase tracking-[0.15em] text-black/42">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-600" /> Engineering platform in active development
             </div>
-
-            <h1 className="max-w-[760px] text-[clamp(2.35rem,4.25vw,4.25rem)] font-semibold leading-[0.93] tracking-[-0.062em]">
-              Design the whole product.
-              <span className="block text-black/34">Not disconnected files.</span>
+            <h1 className="mt-5 max-w-[980px] text-[clamp(3.25rem,7.2vw,7.4rem)] font-semibold leading-[0.9] tracking-[-0.062em]">
+              One physical product.
+              <span className="block text-black/34">Every discipline connected.</span>
             </h1>
-
-            <p className="mt-4 max-w-[520px] text-[13px] leading-6 text-black/60 sm:text-[14px]">
-              Hardware Studio is an ambitious attempt to unify product requirements, mechanical design, electronics, PCB, firmware, validation, and manufacturing release around one connected product graph.
+            <p className="mt-7 max-w-[760px] text-[15px] leading-7 text-black/58 sm:text-[17px] sm:leading-8">
+              Hardware Studio connects product architecture, electronics, PCB, mechanical design, firmware, validation, and release around the same engineering objects instead of turning each discipline into another disconnected file.
             </p>
-
-            <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
-              <Link
-                href="/studio"
-                className="group inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#11110f] px-4 text-[11px] font-semibold text-[#f3f0e8] shadow-[0_16px_42px_rgba(0,0,0,0.15)] transition hover:-translate-y-0.5 hover:shadow-[0_20px_52px_rgba(0,0,0,0.2)]"
-              >
-                Explore the development build
-                <ArrowRight size={14} className="transition-transform group-hover:translate-x-1" />
+            <div className="mt-7 flex flex-col gap-2 sm:flex-row">
+              <Link href="/studio" className="group inline-flex h-11 items-center justify-center gap-2 bg-[#11110f] px-5 text-[11px] font-semibold text-[#f4f1e9] transition hover:bg-black">
+                Enter Studio <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" />
               </Link>
-              <a
-                href="https://github.com/Ankit6149/hardware-studio"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-black/15 bg-white/48 px-4 text-[11px] font-semibold transition hover:border-black/30 hover:bg-white"
-              >
-                View the repository
-                <ChevronRight size={14} />
-              </a>
-            </div>
-
-            <div className="mt-5 flex max-w-[520px] items-start gap-2.5 rounded-xl border border-red-950/15 bg-red-50/55 p-3 text-[11px] leading-5 text-red-950/72 sm:text-[13px] sm:leading-6">
-              <ShieldAlert size={16} className="mt-0.5 shrink-0 text-red-800" />
-              <p>
-                <strong className="font-semibold text-red-950">Not ready for production.</strong>{' '}
-                The base engineering systems are incomplete. Current output must not be used for fabrication, certification, safety decisions, or production hardware.
-              </p>
+              <LandingSectionLink targetId="system" className="inline-flex h-11 items-center justify-center border border-black/16 bg-white/38 px-5 text-[11px] font-semibold transition hover:bg-white/70">See the connected model</LandingSectionLink>
             </div>
           </div>
 
-          <div className="relative mx-auto w-full max-w-[500px]">
-            <div className="absolute -inset-4 rounded-[34px] bg-white/45 blur-3xl" />
-            <div className="relative overflow-hidden rounded-[22px] border border-black/12 bg-[#151512] p-2.5 shadow-[0_36px_82px_rgba(24,22,16,0.2)]">
-              <div className="flex items-center justify-between border-b border-white/10 px-1 pb-2.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[#ee6a5f]" />
-                  <span className="h-2 w-2 rounded-full bg-[#f5bd4f]" />
-                  <span className="h-2 w-2 rounded-full bg-[#61c454]" />
-                </div>
-                <div className="font-mono text-[7px] uppercase tracking-[0.18em] text-white/35">
-                  product-graph / hardware-studio
-                </div>
-              </div>
-
-              <div className="relative min-h-[300px] overflow-hidden rounded-[16px] border border-white/8 bg-[#0c0c0b] p-3.5 sm:min-h-[350px] sm:p-4">
-                <div className="absolute inset-0 opacity-25 [background-image:linear-gradient(rgba(255,255,255,0.06)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:28px_28px]" />
-                <div className="absolute left-1/2 top-1/2 h-[180px] w-[180px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-emerald-300/20" />
-                <div className="absolute left-1/2 top-1/2 h-[290px] w-[290px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/5" />
-
-                <div className="relative z-10 flex min-h-[270px] flex-col justify-between sm:min-h-[310px]">
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <GraphNode icon={Blocks} eyebrow="PRODUCT" title="Requirements" state="linked" />
-                    <GraphNode icon={Box} eyebrow="MECHANICAL" title="Enclosure" state="draft" />
-                  </div>
-
-                  <div className="mx-auto my-3 w-[78%] rounded-[18px] border border-emerald-300/30 bg-emerald-300/10 p-3.5 text-center shadow-[0_0_70px_rgba(110,231,183,0.08)] backdrop-blur-sm">
-                    <BrandMark className="mx-auto h-9 w-9" />
-                    <div className="mt-3 text-[8px] font-semibold uppercase tracking-[0.19em] text-emerald-200/65">
-                      Canonical product graph
-                    </div>
-                    <div className="mt-1.5 text-[15px] font-semibold tracking-[-0.025em] text-white">
-                      One product. Every domain.
-                    </div>
-                    <div className="mt-1.5 font-mono text-[7px] leading-4 text-white/35">
-                      requirements → components → geometry → firmware → evidence → release
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <GraphNode icon={CircuitBoard} eyebrow="ELECTRONICS" title="PCB + Schematic" state="in progress" />
-                    <GraphNode icon={Braces} eyebrow="SOFTWARE" title="Firmware" state="in progress" />
-                    <GraphNode icon={PackageCheck} eyebrow="VALIDATE" title="Evidence" state="foundation" />
-                    <GraphNode icon={GitBranch} eyebrow="RELEASE" title="Factory package" state="future" />
-                  </div>
-                </div>
-              </div>
+          <div className="mt-12 border border-black/14 bg-[#161513] text-[#f4f1e9] shadow-[0_30px_90px_rgba(17,17,15,0.16)] lg:mt-14">
+            <div className="grid min-h-[520px] lg:grid-cols-[1.28fr_0.72fr]">
+              <TechnicalBoard />
+              <RepresentationPanel />
             </div>
+          </div>
+
+          <div className="grid border-x border-b border-black/10 bg-white/35 sm:grid-cols-3 lg:grid-cols-6">
+            {disciplines.map(({ icon: Icon, label, detail }, index) => (
+              <div key={label} className={`flex min-h-[84px] items-center gap-3 px-4 py-3 ${index > 0 ? 'border-t border-black/10 sm:border-t-0 sm:border-l' : ''} ${index >= 3 ? 'sm:border-t lg:border-t-0' : ''}`}>
+                <Icon className="h-4 w-4 shrink-0 text-black/55" strokeWidth={1.7} />
+                <div><div className="text-[10px] font-semibold text-black/76">{label}</div><div className="mt-1 text-[8px] leading-3.5 text-black/40">{detail}</div></div>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
-      <section id="vision" className="border-y border-black/10 bg-[#11110f] text-[#f3f0e8]">
-        <div className="mx-auto grid max-w-[1120px] gap-7 px-4 py-11 sm:px-6 sm:py-12 lg:grid-cols-[0.82fr_1.18fr] lg:px-8 lg:py-14">
-          <div>
-            <div className="mb-4 flex items-center gap-2 text-[9px] font-semibold uppercase tracking-[0.18em] text-white/38">
-              <Sparkles size={13} /> The long-term vision
-            </div>
-            <h2 className="max-w-[520px] text-[1.75rem] font-semibold leading-[1.04] tracking-[-0.042em] sm:text-3xl">
-              An operating environment for complete physical products.
-            </h2>
+      <section id="system" className="scroll-mt-14 bg-[#11110f] text-[#f4f1e9]">
+        <div className="mx-auto grid max-w-[1380px] gap-12 px-4 py-16 sm:px-6 lg:grid-cols-[0.72fr_1.28fr] lg:px-8 lg:py-20">
+          <div className="max-w-[500px]">
+            <div className="text-[9px] font-semibold uppercase tracking-[0.16em] text-white/34">One canonical engineering object</div>
+            <h2 className="mt-4 text-[2.25rem] font-semibold leading-[0.98] tracking-[-0.05em] sm:text-[3rem]">A component should look right for the job you are doing.</h2>
+            <p className="mt-5 text-[13px] leading-7 text-white/50 sm:text-[14px]">The architecture role, schematic symbol, PCB footprint, mechanical package, firmware mapping, and validation record are different representations of the same thing. Hardware Studio keeps their identity connected without pretending they are interchangeable.</p>
           </div>
-
-          <div className="grid gap-4 text-[13px] leading-6 text-white/58 sm:grid-cols-2 sm:text-[14px] sm:leading-7">
-            <p>
-              Today, product decisions are fragmented across CAD files, EDA projects, firmware repositories, spreadsheets, test documents, supplier portals, and release folders.
-            </p>
-            <p>
-              Hardware Studio is being designed around a different idea: every engineering representation should describe the same underlying product and remain connected as that product changes.
-            </p>
-            <div className="mt-1 rounded-2xl border border-white/10 bg-white/[0.035] p-5 sm:col-span-2">
-              <p className="text-white/75">
-                The target is broader than a single CAD or PCB tool: a unified layer inspired by the depth of Fusion, KiCad, Altium, Onshape, PlatformIO, and modern product lifecycle systems—built around one product graph, local-first control, and intent-driven operations.
-              </p>
-            </div>
+          <div className="grid border border-white/12 bg-[#191816] sm:grid-cols-2">
+            {chain.map(([name, detail, kind], index) => (
+              <div key={name} className={`min-h-[116px] p-4 ${index % 2 ? 'sm:border-l sm:border-white/10' : ''} ${index >= 2 ? 'border-t border-white/10' : ''}`}>
+                <div className="text-[8px] font-semibold uppercase tracking-[0.13em] text-white/28">{name}</div>
+                <div className="mt-3 text-[12px] font-semibold text-white/72">{detail}</div>
+                <div className="mt-2 font-mono text-[8px] text-white/30">{kind}</div>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
-      <section id="workbenches" className="mx-auto max-w-[1120px] px-4 py-11 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
-        <div className="mb-7 max-w-[680px]">
-          <div className="mb-3 text-[9px] font-semibold uppercase tracking-[0.18em] text-black/40">
-            Shared workbenches
+      <section id="workflow" className="scroll-mt-14 mx-auto max-w-[1380px] px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+        <div className="grid gap-10 lg:grid-cols-[0.78fr_1.22fr] lg:items-start">
+          <div className="max-w-[540px]">
+            <div className="text-[9px] font-semibold uppercase tracking-[0.16em] text-black/38">Development workflow</div>
+            <h2 className="mt-3 text-[2.2rem] font-semibold leading-[1] tracking-[-0.05em] sm:text-[2.8rem]">The product grows. The mental model stays stable.</h2>
+            <p className="mt-5 text-[13px] leading-7 text-black/52">A sensor node can stay shallow. A robot or machine can expand into subsystems and assemblies. The same hierarchy scales without forcing the whole product onto one giant canvas.</p>
           </div>
-          <h2 className="text-[1.75rem] font-semibold tracking-[-0.042em] sm:text-3xl">
-            Move through the product, not between disconnected tools.
-          </h2>
-          <p className="mt-4 max-w-[540px] text-[13px] leading-6 text-black/55 sm:text-[14px] sm:leading-7">
-            Each workbench is intended to operate on the same durable product model. The current repository contains early foundations for these areas—not complete replacements for established engineering suites.
-          </p>
-        </div>
-
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {workbenches.map(({ icon: Icon, name, description, items }, index) => (
-            <article
-              key={name}
-              className="group rounded-[18px] border border-black/10 bg-white/42 p-4 transition hover:-translate-y-0.5 hover:border-black/20 hover:bg-white/72 hover:shadow-[0_20px_48px_rgba(20,18,12,0.07)]"
-            >
-              <div className="flex items-start justify-between">
-                <div className="grid h-9 w-9 place-items-center rounded-xl border border-black/10 bg-[#11110f] text-[#f3f0e8]">
-                  <Icon size={16} strokeWidth={1.75} />
-                </div>
-                <span className="font-mono text-[8px] text-black/25">0{index + 1}</span>
-              </div>
-              <h3 className="mt-4 text-[15px] font-semibold tracking-[-0.025em]">{name}</h3>
-              <p className="mt-2 min-h-[56px] text-[12px] leading-5 text-black/52">{description}</p>
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                {items.map((item) => (
-                  <span key={item} className="rounded-full border border-black/8 bg-black/[0.035] px-2 py-1 text-[8px] font-medium text-black/52">
-                    {item}
-                  </span>
-                ))}
-              </div>
-            </article>
-          ))}
+          <ProductHierarchy />
         </div>
       </section>
 
-      <section id="architecture" className="border-y border-black/10 bg-white/38">
-        <div className="mx-auto max-w-[1120px] px-4 py-11 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
-          <div className="grid gap-8 lg:grid-cols-[0.86fr_1.14fr] lg:gap-10">
-            <div className="max-w-[500px]">
-              <div className="mb-3 text-[9px] font-semibold uppercase tracking-[0.18em] text-black/40">
-                Design principles
-              </div>
-              <h2 className="text-[1.75rem] font-semibold tracking-[-0.042em] sm:text-3xl">
-                Built around engineering state, not screenshots.
-              </h2>
-              <p className="mt-4 text-[13px] leading-6 text-black/55 sm:text-[14px] sm:leading-7">
-                The central architecture is intended to make every important change explicit, connected, reviewable, and reversible.
-              </p>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              {principles.map(({ icon: Icon, title, body }) => (
-                <div key={title} className="rounded-2xl border border-black/10 bg-[#f3f0e8] p-4">
-                  <Icon size={16} strokeWidth={1.7} className="text-black/70" />
-                  <h3 className="mt-4 text-[14px] font-semibold tracking-[-0.02em]">{title}</h3>
-                  <p className="mt-2 text-[11px] leading-5 text-black/52 sm:text-[12px]">{body}</p>
-                </div>
-              ))}
-            </div>
+      <section id="truth" className="scroll-mt-14 border-y border-black/10 bg-[#ded9cc]">
+        <div className="mx-auto grid max-w-[1380px] gap-10 px-4 py-14 sm:px-6 lg:grid-cols-[0.72fr_1.28fr] lg:px-8 lg:py-16">
+          <div className="max-w-[520px]">
+            <div className="flex items-center gap-2 text-[9px] font-semibold uppercase tracking-[0.16em] text-black/40"><ShieldCheck size={13} /> Engineering truth</div>
+            <h2 className="mt-3 text-[2rem] font-semibold leading-[1.02] tracking-[-0.048em] sm:text-[2.5rem]">Connected does not mean guessed.</h2>
           </div>
-
-          <div className="mt-8 overflow-hidden rounded-[20px] border border-black/10 bg-[#11110f] p-4 text-[#f3f0e8] sm:p-5">
-            <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-              <div className="max-w-[560px]">
-                <div className="text-[8px] font-semibold uppercase tracking-[0.18em] text-white/35">
-                  Target change propagation
-                </div>
-                <p className="mt-2.5 text-[14px] leading-6 text-white/76">
-                  Replace one component and understand the effects across requirements, pins, schematic nets, PCB footprint, 3D package, clearances, firmware mappings, BOM, tests, and release outputs.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[8px] text-white/42">
-                {['Component', 'Schematic', 'PCB', '3D', 'Firmware', 'Validation', 'Release'].map((item, index, all) => (
-                  <div key={item} className="flex items-center gap-1.5">
-                    <span className="rounded-md border border-white/10 bg-white/[0.04] px-2.5 py-1.5">{item}</span>
-                    {index < all.length - 1 && <ArrowRight size={9} className="text-emerald-300/55" />}
-                  </div>
-                ))}
-              </div>
-            </div>
+          <div className="border border-black/12 bg-[#f4f1e9]">
+            {[
+              'Unknown physical geometry stays unresolved instead of becoming fabricated dimensions.',
+              'Generated content is a proposal until it has evidence, review, or authoritative source data.',
+              'Manufacturing outputs remain blocked when required board, package, layer, or placement truth is missing.',
+              'AI may explain and propose; canonical engineering data still determines what is real.',
+            ].map((truth, index) => (
+              <div key={truth} className={`flex gap-3 px-4 py-4 text-[11px] leading-5 text-black/58 sm:px-5 sm:text-[12px] ${index ? 'border-t border-black/10' : ''}`}><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-black/55" /><span>{truth}</span></div>
+            ))}
           </div>
         </div>
       </section>
 
-      <section id="status" className="mx-auto max-w-[1120px] px-4 py-11 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
-        <div className="mb-7 max-w-[680px]">
-          <div className="mb-3 text-[9px] font-semibold uppercase tracking-[0.18em] text-black/40">
-            Current development status
-          </div>
-          <h2 className="text-[1.75rem] font-semibold tracking-[-0.042em] sm:text-3xl">
-            The vision is large. The foundation is still early.
-          </h2>
-          <p className="mt-4 max-w-[540px] text-[13px] leading-6 text-black/55 sm:text-[14px] sm:leading-7">
-            This repository is public so the system can be built in the open. It should be evaluated as an active engineering experiment—not as finished CAD, EDA, PLM, firmware, or manufacturing software.
-          </p>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          <StatusCard
-            icon={Wrench}
-            title="Foundations in the repository"
-            subtitle="Real early work, still evolving"
-            items={foundations}
-            tone="green"
-          />
-          <StatusCard
-            icon={ShieldAlert}
-            title="Not ready yet"
-            subtitle="Known limitations—not hidden behind release language"
-            items={notReady}
-            tone="red"
-          />
-        </div>
-      </section>
-
-      <section className="border-t border-black/10 bg-[#d9d4c7]">
-        <div className="mx-auto max-w-[1120px] px-4 py-11 sm:px-6 sm:py-12 lg:px-8 lg:py-14">
-          <div className="overflow-hidden rounded-[22px] border border-black/12 bg-[#11110f] px-5 py-7 text-[#f3f0e8] shadow-[0_28px_74px_rgba(20,18,12,0.15)] sm:px-7 sm:py-8 lg:px-8">
-            <div className="grid gap-7 lg:grid-cols-[1fr_auto] lg:items-end">
-              <div className="max-w-[700px]">
-                <div className="mb-3 flex items-center gap-2 text-[8px] font-semibold uppercase tracking-[0.18em] text-white/35">
-                  <Cpu size={12} /> Building in public
-                </div>
-                <h2 className="text-[1.75rem] font-semibold leading-[1.04] tracking-[-0.042em] sm:text-3xl">
-                  Follow the attempt to connect the entire hardware lifecycle.
-                </h2>
-                <p className="mt-4 max-w-[620px] text-[12px] leading-6 text-white/52 sm:text-[13px]">
-                  Explore the development workspace, inspect the architecture, challenge the assumptions, and help turn the early foundations into a truthful engineering platform.
-                </p>
-              </div>
-              <div className="flex flex-col gap-2.5 sm:flex-row lg:flex-col">
-                <Link href="/studio" className="group inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#f3f0e8] px-4 text-[11px] font-semibold text-[#11110f] transition hover:bg-white">
-                  Open development build
-                  <ArrowRight size={14} className="transition-transform group-hover:translate-x-1" />
-                </Link>
-                <a href="https://github.com/Ankit6149/hardware-studio" target="_blank" rel="noreferrer" className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-white/15 px-4 text-[11px] font-semibold text-white/75 transition hover:border-white/30 hover:text-white">
-                  Inspect the source
-                  <ChevronRight size={14} />
-                </a>
-              </div>
-            </div>
-          </div>
+      <section className="bg-[#11110f] text-[#f4f1e9]">
+        <div className="mx-auto flex max-w-[1380px] flex-col gap-6 px-4 py-12 sm:px-6 md:flex-row md:items-end md:justify-between lg:px-8">
+          <div className="max-w-[700px]"><div className="text-[9px] font-semibold uppercase tracking-[0.16em] text-white/30">Hardware Studio</div><h2 className="mt-3 text-[2rem] font-semibold leading-[1] tracking-[-0.05em] sm:text-[2.6rem]">Build one engineering system around the product.</h2></div>
+          <Link href="/studio" className="inline-flex h-11 shrink-0 items-center justify-center gap-2 bg-[#f4f1e9] px-5 text-[11px] font-semibold text-[#11110f]">Open Studio <ArrowRight size={14} /></Link>
         </div>
       </section>
 
       <footer className="border-t border-black/10 bg-[#d9d4c7]">
-        <div className="mx-auto flex max-w-[1120px] flex-col gap-4 px-4 py-6 text-[10px] text-black/48 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
-          <div className="flex items-center gap-2.5">
-            <BrandMark className="h-7 w-7" />
-            <div>
-              <div className="font-semibold text-black/72">Hardware Studio</div>
-              <div className="mt-0.5">Built by Ankit Bhardwaj · Active development</div>
-            </div>
-          </div>
-          <div className="max-w-[560px] leading-4 md:text-right">
-            Experimental software. Current outputs require independent engineering review and must not be used directly for fabrication or safety-critical decisions.
-          </div>
+        <div className="mx-auto flex max-w-[1380px] flex-col gap-3 px-4 py-6 text-[10px] leading-4 text-black/45 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
+          <div className="flex items-center gap-2.5"><BrandMark className="h-7 w-7" /><div><div className="font-semibold text-black/68">Hardware Studio</div><div>Connected product engineering · active development</div></div></div>
+          <div className="max-w-[650px] md:text-right">Experimental software. Current outputs require independent engineering review before fabrication, certification, or safety-critical use.</div>
         </div>
       </footer>
     </main>
   );
 }
 
-function GraphNode({
-  icon: Icon,
-  eyebrow,
-  title,
-  state,
-}: {
-  icon: typeof CircuitBoard;
-  eyebrow: string;
-  title: string;
-  state: string;
-}) {
+function TechnicalBoard() {
   return (
-    <div className="rounded-xl border border-white/10 bg-white/[0.045] p-2.5 backdrop-blur-sm sm:p-3">
-      <div className="flex items-center justify-between gap-2">
-        <Icon size={12} className="text-white/48" />
-        <span className="rounded-full border border-white/8 px-1.5 py-0.5 font-mono text-[6px] uppercase tracking-[0.1em] text-white/28">
-          {state}
-        </span>
-      </div>
-      <div className="mt-3.5 font-mono text-[6px] tracking-[0.16em] text-white/28">{eyebrow}</div>
-      <div className="mt-1 text-[10px] font-medium text-white/72 sm:text-[11px]">{title}</div>
+    <div className="relative min-h-[520px] overflow-hidden border-b border-white/10 bg-[#0f0f0e] lg:border-b-0 lg:border-r">
+      <div className="absolute inset-0 opacity-45 [background-image:linear-gradient(rgba(255,255,255,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:22px_22px]" />
+      <svg viewBox="0 0 760 520" className="absolute inset-0 h-full w-full" role="img" aria-label="Technical PCB assembly illustration">
+        <g transform="translate(78 52)">
+          <rect x="0" y="0" width="560" height="390" rx="10" fill="#26352b" stroke="#8ca08f" strokeWidth="2" />
+          {[[30, 30], [530, 30], [30, 360], [530, 360]].map(([x, y]) => <g key={`${x}-${y}`}><circle cx={x} cy={y} r="11" fill="#0f0f0e" stroke="#c8c0b2" /><circle cx={x} cy={y} r="4" fill="#c8c0b2" /></g>)}
+
+          <g transform="translate(210 112)">
+            <rect width="136" height="136" fill="#171714" stroke="#d8c48f" strokeWidth="2" />
+            {Array.from({ length: 10 }).map((_, index) => <g key={index}><rect x={7 + index * 12} y="-8" width="5" height="10" fill="#d8c48f" /><rect x={7 + index * 12} y="134" width="5" height="10" fill="#d8c48f" /></g>)}
+            {Array.from({ length: 10 }).map((_, index) => <g key={index}><rect x="-8" y={7 + index * 12} width="10" height="5" fill="#d8c48f" /><rect x="134" y={7 + index * 12} width="10" height="5" fill="#d8c48f" /></g>)}
+            <circle cx="19" cy="19" r="5" fill="#d8c48f" /><text x="68" y="62" textAnchor="middle" fill="#f3f0e8" fontSize="14" fontWeight="700">U1</text><text x="68" y="82" textAnchor="middle" fill="#9d9a91" fontSize="10">MCU</text>
+          </g>
+
+          <g transform="translate(405 100)"><rect width="72" height="72" fill="#1a1a17" stroke="#d8c48f" strokeWidth="2" /><circle cx="15" cy="15" r="4" fill="#d8c48f" /><text x="36" y="34" textAnchor="middle" fill="#f3f0e8" fontSize="12" fontWeight="700">U3</text><text x="36" y="50" textAnchor="middle" fill="#96928a" fontSize="8">SENSOR</text>{[8,22,36,50].map((v) => <React.Fragment key={v}><rect x={v} y="-5" width="6" height="7" fill="#c9b37c" /><rect x={v} y="70" width="6" height="7" fill="#c9b37c" /></React.Fragment>)}</g>
+
+          <g transform="translate(-8 146)"><rect width="94" height="58" rx="16" fill="#b6b2aa" stroke="#ebe7dc" strokeWidth="2" /><rect x="14" y="12" width="66" height="34" rx="12" fill="#262522" /><text x="47" y="78" textAnchor="middle" fill="#bdb8ae" fontSize="9">J1 · USB-C</text></g>
+          <g transform="translate(400 266)"><rect width="78" height="48" fill="#1a1a17" stroke="#c8c0b2" /><text x="39" y="22" textAnchor="middle" fill="#f3f0e8" fontSize="10" fontWeight="700">U5</text><text x="39" y="36" textAnchor="middle" fill="#99958d" fontSize="8">3V3 REG</text></g>
+          {[[112,110,'R1'],[112,140,'C4'],[112,170,'C5'],[364,120,'R8'],[364,152,'C9'],[350,288,'R12'],[350,314,'C12']].map(([x,y,label]) => <g key={String(label)} transform={`translate(${x} ${y})`}><rect width="34" height="13" fill="#c9b37c" /><rect x="9" width="16" height="13" fill="#4b4437" /><text x="17" y="27" textAnchor="middle" fill="#aaa59a" fontSize="7">{label}</text></g>)}
+          <g transform="translate(170 315)">{Array.from({length:6}).map((_,i)=><circle key={i} cx={i*20} cy="0" r="5" fill="#d5b96e" stroke="#f3f0e8" strokeWidth="1" />)}<text x="50" y="24" textAnchor="middle" fill="#aaa59a" fontSize="8">SWD</text></g>
+
+          <path d="M86 176H150V130H202M346 146H397M346 186H392V136H405M345 222H420V266M478 290H520V230H545M146 116H176V84H430V100M160 322H90V255H20" fill="none" stroke="#d9b85f" strokeWidth="3" />
+          <path d="M86 188H168V262H210M346 204H375V300H400M478 300H520V350H298V248" fill="none" stroke="#7db098" strokeWidth="2.4" />
+          {[[150,130],[392,136],[420,266],[168,262],[375,300],[520,350]].map(([x,y]) => <g key={`${x}-${y}`}><circle cx={x} cy={y} r="5" fill="#d9b85f" stroke="#0f0f0e" strokeWidth="2" /></g>)}
+
+          <path d="M0 420H560M0 413v14M560 413v14" stroke="#bdb8ae" strokeWidth="1" /><text x="280" y="446" textAnchor="middle" fill="#bdb8ae" fontSize="10">84.00 mm</text>
+          <path d="M590 0V390M583 0h14M583 390h14" stroke="#bdb8ae" strokeWidth="1" /><text x="612" y="202" fill="#bdb8ae" fontSize="10" transform="rotate(90 612 202)">58.00 mm</text>
+        </g>
+      </svg>
+      <div className="absolute left-5 top-5 border border-white/12 bg-black/55 px-3 py-2 backdrop-blur-sm"><div className="text-[8px] font-semibold uppercase tracking-[0.13em] text-white/32">Main controller PCB</div><div className="mt-1 text-[11px] font-semibold text-white/72">Environmental monitor / Rev A</div></div>
+      <div className="absolute bottom-5 left-5 flex gap-2 text-[8px] text-white/38"><span className="border border-white/12 bg-black/50 px-2 py-1">18 components</span><span className="border border-white/12 bg-black/50 px-2 py-1">7 nets</span><span className="border border-amber-300/20 bg-amber-300/[0.06] px-2 py-1 text-amber-100/60">3 DRC findings</span></div>
     </div>
   );
 }
 
-function StatusCard({
-  icon: Icon,
-  title,
-  subtitle,
-  items,
-  tone,
-}: {
-  icon: typeof Wrench;
-  title: string;
-  subtitle: string;
-  items: string[];
-  tone: 'green' | 'red';
-}) {
-  const isGreen = tone === 'green';
-
+function RepresentationPanel() {
   return (
-    <div className={`rounded-[20px] border p-5 sm:p-6 ${isGreen ? 'border-emerald-950/12 bg-emerald-50/55' : 'border-red-950/12 bg-red-50/62'}`}>
-      <div className="flex items-center gap-3">
-        <div className={`grid h-8 w-8 place-items-center rounded-lg ${isGreen ? 'bg-emerald-950 text-emerald-100' : 'bg-red-950 text-red-100'}`}>
-          <Icon size={14} />
-        </div>
-        <div>
-          <div className="text-[13px] font-semibold">{title}</div>
-          <div className={`mt-0.5 text-[9px] ${isGreen ? 'text-emerald-950/45' : 'text-red-950/45'}`}>{subtitle}</div>
-        </div>
+    <div className="flex min-h-[520px] flex-col bg-[#1b1a17]">
+      <div className="border-b border-white/10 px-4 py-4"><div className="text-[8px] font-semibold uppercase tracking-[0.14em] text-white/30">Selected engineering object</div><div className="mt-2 flex items-center justify-between gap-3"><div><div className="text-[12px] font-semibold text-white/78">U3 · Environmental sensor</div><div className="mt-1 font-mono text-[8px] text-white/28">component-instance / cmp_03</div></div><span className="border border-emerald-300/15 bg-emerald-300/[0.05] px-2 py-1 text-[7px] font-semibold text-emerald-100/58">5 linked</span></div></div>
+      <div className="flex-1">
+        {chain.map(([name, detail, kind], index) => <div key={name} className={`flex min-h-[67px] items-center gap-3 px-4 ${index ? 'border-t border-white/10' : ''}`}><span className={`h-2 w-2 shrink-0 rounded-full ${index === 3 ? 'border border-amber-200/40' : 'bg-emerald-300/55'}`} /><div className="min-w-0 flex-1"><div className="text-[8px] font-semibold uppercase tracking-[0.1em] text-white/28">{name}</div><div className="mt-1 truncate text-[10px] font-medium text-white/65">{detail}</div></div><div className="text-right font-mono text-[7px] text-white/22">{kind}</div></div>)}
       </div>
-      <div className="mt-5 space-y-2.5">
-        {items.map((item) => (
-          <div key={item} className={`flex items-start gap-2.5 text-[11px] leading-5 sm:text-[12px] ${isGreen ? 'text-emerald-950/68' : 'text-red-950/68'}`}>
-            {isGreen ? (
-              <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-emerald-700" />
-            ) : (
-              <XCircle size={14} className="mt-0.5 shrink-0 text-red-700" />
-            )}
-            <span>{item}</span>
-          </div>
-        ))}
-      </div>
+      <div className="border-t border-white/10 px-4 py-3 text-[9px] leading-4 text-white/34">One identity. Different representations. Missing physical truth remains unresolved rather than fabricated.</div>
     </div>
   );
+}
+
+function ProductHierarchy() {
+  const rows = [
+    ['Product', 'Environmental monitoring instrument'],
+    ['Assembly', 'Main electronics assembly'],
+    ['Board', 'Main controller PCB'],
+    ['Components', 'MCU · sensor · power · connectors'],
+    ['Firmware', 'control + sensing modules'],
+    ['Evidence', 'ERC · DRC · measurements · release'],
+  ] as const;
+  return <div className="border border-black/12 bg-[#f6f3eb]">{rows.map(([type,label], index)=><div key={type} className={`grid min-h-[68px] grid-cols-[98px_1fr] items-center gap-4 px-4 ${index ? 'border-t border-black/10' : ''}`} style={{ paddingLeft: `${16 + index * 18}px` }}><div className="font-mono text-[8px] uppercase tracking-[0.1em] text-black/32">{type}</div><div className="text-[11px] font-semibold text-black/68">{label}</div></div>)}</div>;
 }

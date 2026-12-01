@@ -35,9 +35,8 @@ records, or it is labelled incomplete.
 
 ![Hardware Studio landing page](docs/screenshots/landing.png)
 
-Studio first-run workflow setup:
-
-![Studio workflow setup](docs/screenshots/studio-shell.png)
+Studio routes are path-based and shareable (`/studio/import`,
+`/studio/builder`, `/studio/bridge`, `/studio/build-test-pack`).
 
 ## Features that exist today
 

@@ -1,244 +1,245 @@
 'use client';
 
 import React, { useState } from 'react';
+import { AlertCircle, CheckCircle2, Fingerprint, GitBranch, Plus, ShieldCheck } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
+import { useReleaseWorkspaceUiStore } from '../../store/releaseWorkspaceUiStore';
 import {
-  createNamedRevision,
-  createBranch,
-  createReleaseCandidate,
   approveRelease,
+  createBranch,
+  createNamedRevision,
+  createReleaseCandidate,
   validateReleaseEligibility,
-  ProductRevision,
-  ReleaseBlocker
+  verifyReleaseCandidateIntegrity,
+  type ProductRevision,
+  type ReleaseRevision,
 } from '../../lib/releaseEngine';
-import { GitBranch, Tag, ShieldCheck, AlertCircle, Plus, CheckCircle2 } from 'lucide-react';
+import type { Project } from '../../types';
 import { useFeedback } from '../feedback/FeedbackProvider';
 
 export const RevisionsStudio: React.FC = () => {
   const store = useProjectStore();
   const { confirm: requestConfirmation, notify } = useFeedback();
-  const [versionName, setVersionName] = useState('');
+  const [snapshotName, setSnapshotName] = useState('');
   const [branchName, setBranchName] = useState('');
-  const [rcTag, setRcTag] = useState('');
+  const [candidateTag, setCandidateTag] = useState('');
+  const [reviewerNote, setReviewerNote] = useState('');
+
+  const selectedKind = useReleaseWorkspaceUiStore((state) => state.selectedKind);
+  const selectedRecordId = useReleaseWorkspaceUiStore((state) => state.selectedRecordId);
+  const selectRecord = useReleaseWorkspaceUiStore((state) => state.selectRecord);
 
   const revisions: ProductRevision[] = store.revisions || [];
   const branches: ProductRevision[] = store.branches || [];
-  const releaseCandidates: ProductRevision[] = store.releaseCandidates || [];
+  const releaseCandidates = (store.releaseCandidates || []) as ReleaseRevision[];
+  const releases = (store.releases || []) as ReleaseRevision[];
   const activeBranch = store.activeBranch || 'main';
+  const selectedSnapshot = selectedKind === 'snapshot'
+    ? revisions.find((revision) => revision.id === selectedRecordId) || null
+    : null;
 
-  const blockers: ReleaseBlocker[] = validateReleaseEligibility(store);
-  const isEligible = blockers.length === 0;
+  const selectedSnapshotBlockers = selectedSnapshot?.projectSnapshot
+    ? validateReleaseEligibility(selectedSnapshot.projectSnapshot as Project)
+    : [];
+  const selectedSnapshotHardBlockers = selectedSnapshotBlockers.filter((blocker) => blocker.severity !== 'Warning');
 
-  const handleCreateVersion = () => {
-    if (!versionName.trim()) return;
-    const rev = createNamedRevision(store, versionName.trim(), 'Version snapshot');
-    store.updateProjectState({
-      revisions: [...revisions, rev]
+  const handleCreateSnapshot = () => {
+    const name = snapshotName.trim();
+    if (!name) return;
+    const snapshot = createNamedRevision(store, name, `Local named snapshot from ${activeBranch}`, activeBranch);
+    store.updateProjectState({ revisions: [...revisions, snapshot] });
+    selectRecord('snapshot', snapshot.id);
+    setSnapshotName('');
+    notify({
+      tone: 'success',
+      title: 'Local snapshot captured',
+      detail: `${snapshot.name} captured the current project JSON state. It is not a #20-grade content-addressed immutable version.`,
     });
-    setVersionName('');
   };
 
   const handleCreateBranch = () => {
-    if (!branchName.trim() || revisions.length === 0) return;
-    const sourceRev = revisions[revisions.length - 1];
-    const branch = createBranch(sourceRev, branchName.trim());
-    store.updateProjectState({
-      branches: [...branches, branch],
-      activeBranch: branch.branchName
-    });
+    const name = branchName.trim();
+    if (!name || !selectedSnapshot) return;
+    const branch = createBranch(selectedSnapshot, name);
+    store.updateProjectState({ branches: [...branches, branch], activeBranch: branch.branchName });
     setBranchName('');
+    notify({
+      tone: 'success',
+      title: 'Local working branch record created',
+      detail: `${branch.branchName} references explicitly selected snapshot ${selectedSnapshot.name}. Full ancestry/merge semantics remain #20.`,
+    });
   };
 
-  const handleCreateRC = () => {
-    if (!rcTag.trim() || revisions.length === 0) return;
-    const sourceRev = revisions[revisions.length - 1];
-    const rc = createReleaseCandidate(sourceRev);
-    store.updateProjectState({
-      releaseCandidates: [...releaseCandidates, rc]
-    });
-    setRcTag('');
-  };
-
-  const handleApproveRelease = async (rcId: string) => {
-    const rc = releaseCandidates.find(r => r.id === rcId);
-    if (!rc) return;
-
-    const approved = await requestConfirmation({
-      title: `Approve release candidate “${rc.name}”?`,
-      description: 'Approval publishes a release record from the current candidate. Hardware Studio does not yet provide a complete trusted-signature or release-withdrawal workflow, so review every blocker and artifact before continuing.',
-      confirmLabel: 'Approve release',
-      variant: 'default',
-    });
-    if (!approved) return;
+  const handleCreateCandidate = () => {
+    const tag = candidateTag.trim();
+    if (!tag || !selectedSnapshot) return;
+    if (selectedSnapshotHardBlockers.length > 0) {
+      notify({
+        tone: 'warning',
+        title: 'Selected snapshot fails local preflight',
+        detail: selectedSnapshotHardBlockers.map((blocker) => blocker.message).join(' '),
+        durationMs: 0,
+      });
+      return;
+    }
 
     try {
-      const rel = approveRelease(rc, 'Lead Hardware Engineer');
-      store.updateProjectState({
-        releases: [...(store.releases || []), rel]
+      const candidate = createReleaseCandidate(selectedSnapshot, tag);
+      store.updateProjectState({ releaseCandidates: [...releaseCandidates, candidate] });
+      selectRecord('candidate', candidate.id);
+      setCandidateTag('');
+      notify({
+        tone: 'success',
+        title: 'Provisional candidate captured',
+        detail: `${candidate.name} has a local snapshot fingerprint. This is integrity evidence, not a trusted #20 release approval.`,
       });
-      notify({ tone: 'success', title: 'Release approved', detail: `${rel.name} was added to the project release history.` });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      notify({ tone: 'error', title: 'Release approval failed', detail: msg, durationMs: 0 });
+    } catch (error: unknown) {
+      notify({ tone: 'error', title: 'Could not create provisional candidate', detail: error instanceof Error ? error.message : String(error), durationMs: 0 });
+    }
+  };
+
+  const handleCreateLocalReleaseRecord = async (candidate: ReleaseRevision) => {
+    const integrity = verifyReleaseCandidateIntegrity(candidate);
+    if (!integrity.valid) {
+      notify({ tone: 'error', title: 'Candidate snapshot integrity failed', detail: integrity.reason || 'Local snapshot fingerprint does not match.', durationMs: 0 });
+      return;
+    }
+    const reviewer = reviewerNote.trim();
+    if (!reviewer) {
+      notify({ tone: 'warning', title: 'Reviewer note required', detail: 'Record who performed this local review. Trusted actor/role approval remains #20.' });
+      return;
+    }
+
+    const candidateBlockers = validateReleaseEligibility(candidate.projectSnapshot as Project).filter((blocker) => blocker.severity !== 'Warning');
+    if (candidateBlockers.length > 0) {
+      notify({ tone: 'error', title: 'Provisional candidate fails local preflight', detail: candidateBlockers.map((blocker) => blocker.message).join(' '), durationMs: 0 });
+      return;
+    }
+
+    const confirmed = await requestConfirmation({
+      title: `Record local release review for “${candidate.name}”?`,
+      description: `This records the current local candidate snapshot and reviewer note (${reviewer}). It is not a trusted signed/content-addressed #20 release and does not qualify manufacturing artifacts under #21.`,
+      confirmLabel: 'Create local release record',
+      variant: 'default',
+    });
+    if (!confirmed) return;
+
+    try {
+      const release = approveRelease(candidate, reviewer);
+      store.updateProjectState({ releases: [...releases, release] });
+      selectRecord('release', release.id);
+      setReviewerNote('');
+      notify({
+        tone: 'success',
+        title: 'Local release record created',
+        detail: `${release.name} references candidate ${candidate.id}. Trusted approval/immutable publication remain #20.`,
+      });
+    } catch (error: unknown) {
+      notify({ tone: 'error', title: 'Could not create local release record', detail: error instanceof Error ? error.message : String(error), durationMs: 0 });
     }
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-slate-950 text-slate-100 font-sans p-6 overflow-y-auto">
-      <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-800">
-        <div>
-          <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
-            <GitBranch className="w-5 h-5 text-indigo-400" /> Revisions, Branches & Releases
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Immutable release snapshots, git-style hardware branching, and release candidate eligibility verification.
-          </p>
-        </div>
+    <section className="h-full min-h-0 overflow-y-auto bg-slate-50 p-4 text-slate-900">
+      <div className="mx-auto max-w-5xl space-y-4">
+        <section className="border border-amber-200 bg-amber-50 p-3 text-[10px] leading-5 text-amber-950">
+          <strong>Current authority:</strong> these are local JSON snapshot / candidate / release-review records. They are useful for workflow review, but they are not the content-addressed immutable versions, full branch ancestry, trusted approvals, or published releases required by #20.
+        </section>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-400 font-mono">Active Branch:</span>
-          <span className="px-2.5 py-1 bg-indigo-950 border border-indigo-500/50 text-indigo-300 font-mono font-bold text-xs rounded-full">
-            {activeBranch}
-          </span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Named Revisions & Branches */}
-        <div className="space-y-6">
-          {/* Create Revision */}
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-            <h2 className="text-sm font-bold text-slate-200 mb-3 flex items-center gap-1.5">
-              <Tag className="w-4 h-4 text-emerald-400" /> Create Named Version Snapshot
-            </h2>
-            <div className="flex gap-2">
-              <input
-                value={versionName}
-                onChange={(e) => setVersionName(e.target.value)}
-                placeholder="e.g. Rev-1.1-EVT-Freeze"
-                className="flex-1 bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-indigo-500"
-              />
-              <button
-                onClick={handleCreateVersion}
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs rounded transition-all flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> Snapshot
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-2 max-h-48 overflow-y-auto">
-              {revisions.map((r: ProductRevision) => (
-                <div key={r.id} className="p-2 bg-slate-950 border border-slate-800 rounded flex items-center justify-between">
-                  <div>
-                    <span className="text-xs font-bold font-mono text-slate-300 block">{r.name}</span>
-                    <span className="text-[10px] text-slate-500 font-mono">{r.createdAt}</span>
-                  </div>
-                  <span className="text-[10px] bg-slate-800 text-indigo-400 px-1.5 py-0.5 rounded font-mono font-bold">
-                    {r.status}
-                  </span>
-                </div>
-              ))}
+        <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="border border-slate-200 bg-white p-4">
+            <div className="flex items-center gap-2"><Plus className="h-4 w-4 text-slate-500" /><h2 className="text-sm font-semibold text-slate-950">Capture local snapshot</h2></div>
+            <p className="mt-1 text-[10px] leading-5 text-slate-500">Captures the current project JSON state on branch label <span className="font-mono">{activeBranch}</span>. This does not create a #20 immutable version.</p>
+            <div className="mt-3 flex gap-2">
+              <input value={snapshotName} onChange={(event) => setSnapshotName(event.target.value)} placeholder="Rev-1.1-EVT" className="h-9 min-w-0 flex-1 border border-slate-300 px-2.5 text-xs outline-none focus:border-slate-500" />
+              <button type="button" onClick={handleCreateSnapshot} disabled={!snapshotName.trim()} className="h-9 bg-slate-950 px-3 text-xs font-semibold text-white disabled:opacity-40">Capture</button>
             </div>
           </div>
 
-          {/* Create Branch */}
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-            <h2 className="text-sm font-bold text-slate-200 mb-3 flex items-center gap-1.5">
-              <GitBranch className="w-4 h-4 text-indigo-400" /> Hardware Branching
-            </h2>
-            <div className="flex gap-2">
-              <input
-                value={branchName}
-                onChange={(e) => setBranchName(e.target.value)}
-                placeholder="e.g. feature/flex-pcb-redesign"
-                className="flex-1 bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-indigo-500"
-              />
-              <button
-                onClick={handleCreateBranch}
-                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded transition-all"
-              >
-                Branch
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Center: Release Eligibility & Candidate Promoter */}
-        <div className="space-y-6">
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-            <h2 className="text-sm font-bold text-slate-200 mb-3 flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-amber-400" /> Release Eligibility Verification
-            </h2>
-
-            <div className="space-y-2 mb-4">
-              <div className="flex items-center justify-between p-2 bg-slate-950 rounded text-xs">
-                <span className="text-slate-400">Eligibility Status</span>
-                <span className={`font-bold font-mono ${isEligible ? 'text-emerald-400' : 'text-amber-400'}`}>
-                  {isEligible ? 'ELIGIBLE FOR RELEASE' : 'BLOCKED BY ISSUES'}
-                </span>
-              </div>
-              
-              {blockers.map((b: ReleaseBlocker, idx: number) => (
-                <div key={idx} className="p-2 bg-amber-950/40 border border-amber-500/30 rounded text-xs text-amber-300 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
-                  <span>{b.message}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex gap-2">
-              <input
-                value={rcTag}
-                onChange={(e) => setRcTag(e.target.value)}
-                placeholder="e.g. RC-1.0.0-EVT"
-                className="flex-1 bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none"
-              />
-              <button
-                onClick={handleCreateRC}
-                disabled={!isEligible}
-                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold text-xs rounded transition-all disabled:opacity-40"
-              >
-                Promote RC
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Right: Published Releases */}
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <h2 className="text-sm font-bold text-slate-200 mb-3 flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Immutable Published Releases
-          </h2>
-
-          <div className="space-y-3">
-            {releaseCandidates.map((rc: ProductRevision) => (
-              <div key={rc.id} className="p-3 bg-slate-950 border border-slate-800 rounded-lg space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-200 font-mono">{rc.name}</span>
-                  <span className="text-[10px] bg-slate-800 text-amber-400 font-mono px-1.5 py-0.5 rounded">
-                    {rc.status}
-                  </span>
-                </div>
-
-                {rc.status === 'Release Candidate' && (
-                  <button
-                    onClick={() => void handleApproveRelease(rc.id)}
-                    className="w-full py-1 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs rounded transition-all"
-                  >
-                    Approve Release Sign-Off
-                  </button>
-                )}
-              </div>
-            ))}
-
-            {releaseCandidates.length === 0 && (
-              <div className="text-xs text-slate-600 text-center py-8">
-                No active release candidates created yet.
-              </div>
+          <div className="border border-slate-200 bg-white p-4">
+            <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-400">Explicit source snapshot</p>
+            {selectedSnapshot ? (
+              <>
+                <p className="mt-1 truncate text-sm font-semibold text-slate-950">{selectedSnapshot.name}</p>
+                <p className="mt-1 break-all font-mono text-[8px] text-slate-400">{selectedSnapshot.id}</p>
+                <p className={`mt-2 text-[10px] font-semibold ${selectedSnapshotHardBlockers.length === 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{selectedSnapshotHardBlockers.length === 0 ? 'Local preflight has no hard blocker' : `${selectedSnapshotHardBlockers.length} local blocker${selectedSnapshotHardBlockers.length === 1 ? '' : 's'}`}</p>
+              </>
+            ) : (
+              <p className="mt-2 text-[10px] leading-5 text-slate-500">Select a local snapshot explicitly in the Release Project Drawer. Branch/candidate creation is disabled until you do.</p>
             )}
           </div>
-        </div>
+        </section>
+
+        <section className="grid gap-4 lg:grid-cols-2">
+          <div className="border border-slate-200 bg-white p-4">
+            <div className="flex items-center gap-2"><GitBranch className="h-4 w-4 text-slate-500" /><h2 className="text-sm font-semibold text-slate-950">Local branch record</h2></div>
+            <p className="mt-1 text-[10px] leading-5 text-slate-500">Uses only the explicitly selected snapshot. True ancestry, switching safety and three-way merge remain #20.</p>
+            <div className="mt-3 flex gap-2">
+              <input value={branchName} onChange={(event) => setBranchName(event.target.value)} placeholder="feature/enclosure-b" className="h-9 min-w-0 flex-1 border border-slate-300 px-2.5 text-xs outline-none" />
+              <button type="button" onClick={handleCreateBranch} disabled={!selectedSnapshot || !branchName.trim()} className="h-9 border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 disabled:opacity-40">Create</button>
+            </div>
+            <p className="mt-2 text-[9px] text-slate-400">{branches.length} local working branch record{branches.length === 1 ? '' : 's'}.</p>
+          </div>
+
+          <div className="border border-slate-200 bg-white p-4">
+            <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-amber-600" /><h2 className="text-sm font-semibold text-slate-950">Provisional candidate</h2></div>
+            <p className="mt-1 text-[10px] leading-5 text-slate-500">Captures a locally fingerprinted snapshot after the current helper preflight. It is not a trusted release candidate under #20.</p>
+            <div className="mt-3 flex gap-2">
+              <input value={candidateTag} onChange={(event) => setCandidateTag(event.target.value)} placeholder="RC-1.0.0-EVT" className="h-9 min-w-0 flex-1 border border-slate-300 px-2.5 text-xs outline-none" />
+              <button type="button" onClick={handleCreateCandidate} disabled={!selectedSnapshot || selectedSnapshotHardBlockers.length > 0 || !candidateTag.trim()} className="h-9 bg-amber-400 px-3 text-xs font-semibold text-slate-950 disabled:opacity-40">Capture</button>
+            </div>
+          </div>
+        </section>
+
+        <section className="border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 px-4 py-3"><h2 className="text-sm font-semibold text-slate-950">Provisional candidates</h2><p className="mt-1 text-[10px] text-slate-500">Local SHA-256 checks detect snapshot changes; they do not provide signed approval, role policy, artifact qualification, or repository-enforced immutability.</p></div>
+          <div className="divide-y divide-slate-100">
+            {releaseCandidates.map((candidate) => {
+              const integrity = verifyReleaseCandidateIntegrity(candidate);
+              const blockers = candidate.projectSnapshot ? validateReleaseEligibility(candidate.projectSnapshot as Project).filter((blocker) => blocker.severity !== 'Warning') : [];
+              return (
+                <article key={candidate.id} className="p-4">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-slate-950">{candidate.name}</strong><span className="border border-amber-200 bg-amber-50 px-2 py-0.5 text-[9px] font-semibold text-amber-800">Provisional candidate</span></div>
+                      <div className="mt-2 flex min-w-0 items-center gap-2 bg-slate-50 px-2.5 py-2 font-mono text-[9px] text-slate-600"><Fingerprint className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Local snapshot SHA-256 {candidate.integrity?.snapshotSha256 || 'missing'}</span></div>
+                      <p className={`mt-2 text-[10px] ${integrity.valid && blockers.length === 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{integrity.valid ? 'Local snapshot fingerprint matches.' : integrity.reason || 'Fingerprint check failed.'} {blockers.length > 0 ? `${blockers.length} local blocker(s).` : ''}</p>
+                    </div>
+                    <div className="w-full space-y-2 lg:w-[260px]">
+                      <input value={reviewerNote} onChange={(event) => setReviewerNote(event.target.value)} placeholder="Local reviewer / operator note" className="h-9 w-full border border-slate-300 px-2.5 text-xs outline-none" />
+                      <button type="button" onClick={() => void handleCreateLocalReleaseRecord(candidate)} disabled={!integrity.valid || blockers.length > 0 || !reviewerNote.trim()} className="inline-flex h-9 w-full items-center justify-center gap-2 bg-slate-950 px-3 text-xs font-semibold text-white disabled:opacity-40"><CheckCircle2 className="h-4 w-4" /> Create local release record</button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+            {releaseCandidates.length === 0 && <p className="p-5 text-center text-[10px] text-slate-400">No provisional candidates recorded.</p>}
+          </div>
+        </section>
+
+        {selectedSnapshotBlockers.length > 0 && (
+          <section className="border border-rose-200 bg-rose-50">
+            <div className="border-b border-rose-200 px-4 py-2 text-[10px] font-semibold uppercase tracking-wide text-rose-700">Selected snapshot local preflight</div>
+            <div className="divide-y divide-rose-100">
+              {selectedSnapshotBlockers.map((blocker, index) => <div key={`${blocker.domain}-${index}`} className="flex gap-2 px-4 py-2.5 text-[10px] leading-5 text-rose-900"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{blocker.message}</div>)}
+            </div>
+          </section>
+        )}
+
+        <section className="border border-slate-200 bg-white p-4">
+          <h2 className="text-sm font-semibold text-slate-950">Local release records</h2>
+          <p className="mt-1 text-[10px] leading-5 text-slate-500">These preserve current local workflow output only. They are not immutable published releases until #20 is implemented.</p>
+          <div className="mt-3 divide-y divide-slate-100 border-y border-slate-100">
+            {releases.map((release) => (
+              <button key={release.id} type="button" onClick={() => selectRecord('release', release.id)} className="flex w-full flex-col gap-1 py-3 text-left sm:flex-row sm:items-center sm:justify-between">
+                <div><strong className="text-xs text-slate-900">{release.name}</strong><p className="mt-0.5 text-[9px] text-slate-500">Local reviewer note: {release.releaseArtifacts?.approvalSignoff || 'unattributed'} · {release.createdAt}</p></div>
+                <span className="max-w-sm truncate font-mono text-[9px] text-slate-500">{release.integrity?.snapshotSha256 || 'no local fingerprint'}</span>
+              </button>
+            ))}
+            {releases.length === 0 && <p className="py-4 text-center text-[10px] text-slate-400">No local release records.</p>}
+          </div>
+        </section>
       </div>
-    </div>
+    </section>
   );
 };

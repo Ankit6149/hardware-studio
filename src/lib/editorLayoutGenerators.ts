@@ -1,6 +1,6 @@
-import { 
-  Project, 
-  EditorConnection, 
+import {
+  Project,
+  EditorConnection,
   BoardComponent, 
   NetItem, 
   PinMapItem, 
@@ -10,6 +10,10 @@ import {
   BoardItem, 
   FactoryFileStatus 
 } from '../types';
+import { applyCanonicalPcbPlacement, resolvePcbPlacement } from './pcb/pcbPlacementAuthority';
+import { resolveArchitectureProjection } from './product/architectureAuthority';
+import { resolveValidationAuthority } from './validation/validationAuthority';
+import { resolveMechanicalAuthority } from './mechanical/mechanicalAuthority';
 
 export const getInitialFactoryFiles = (project?: Project): Record<string, FactoryFileStatus> => {
   const hasBom = project && project.bom && project.bom.length > 0;
@@ -53,35 +57,37 @@ export const generateEditorLayouts = (project: Project): {
   };
   const connections: EditorConnection[] = [];
 
-  const nodes = project.nodes || [];
-  const edges = project.edges || [];
+  const architecture = resolveArchitectureProjection(project);
+  const nodes = architecture.nodes;
+  const edges = architecture.connections;
   const boards = project.boards || [];
   const boardComponents = project.boardComponents || [];
   const circuitBlocks = project.circuitBlocks || [];
   const nets = project.nets || [];
   const powerBudget = project.powerBudget || [];
   const pinMap = project.pinMap || [];
-  const testing = project.testing || [];
-
-  const isRing = project.projectName.toLowerCase().includes("ring") || project.templateName?.toLowerCase().includes("ring");
+  const validation = resolveValidationAuthority(project);
+  const testing = validation.tests;
+  const mechanical = resolveMechanicalAuthority(project);
 
   // 1. PRODUCT ARCHITECTURE LAYOUT
-  const categories = ["Input", "Processing", "Power", "Feedback", "Wireless", "Firmware", "Mechanical", "Integration"];
-  nodes.filter(n => n.type !== 'boundaryNode').forEach((n, idx) => {
-    const cat = n.data?.category || "Processing";
+  const categories = ["Input", "Processing", "Power", "Communication", "Wireless", "Feedback", "Mechanical", "Firmware", "Safety", "Manufacturing", "Integration"];
+  nodes.forEach((node, idx) => {
+    const cat = node.category || "Unresolved";
     const catIdx = categories.indexOf(cat);
     const colIdx = catIdx !== -1 ? catIdx : 1;
-    
-    // Group in columns
+
+    // This generic editor layout is a display projection. Canonical architecture
+    // identity and semantics stay in architectureNodes/architectureConnections.
     const x = 50 + colIdx * 150;
     const y = 80 + (idx % 4) * 80;
 
     layouts.product!.push({
-      id: `obj_p_${n.id}`,
+      id: `obj_p_${node.id}`,
       mode: "product",
       sourceType: "node",
-      sourceId: n.id,
-      label: n.data.name,
+      sourceId: node.id,
+      label: node.name,
       kind: "block",
       x,
       y,
@@ -90,27 +96,35 @@ export const generateEditorLayouts = (project: Project): {
       layer: "Architecture",
       metadata: {
         category: cat,
-        status: n.data.status,
-        priority: n.data.priority || "Medium"
+        status: node.status,
+        authoritySource: architecture.source,
       }
     });
   });
 
   // Map edges to connections
-  edges.forEach((e, idx) => {
+  edges.forEach((connection, idx) => {
     connections.push({
-      id: `conn_p_${e.id || idx}`,
+      id: `conn_p_${connection.id || idx}`,
       mode: "product",
-      sourceObjectId: `obj_p_${e.source}`,
-      targetObjectId: `obj_p_${e.target}`,
-      label: e.label || "link",
+      sourceObjectId: `obj_p_${connection.sourceNodeId}`,
+      targetObjectId: `obj_p_${connection.targetNodeId}`,
+      label: connection.name || "link",
       kind: "signal"
     });
   });
 
   // Warnings for product layout
-  const hasInput = nodes.some(n => n.data?.category?.toLowerCase() === 'input' || n.data?.name?.toLowerCase().includes('touch') || n.data?.name?.toLowerCase().includes('button'));
-  const hasPowerNode = nodes.some(n => n.data?.category?.toLowerCase() === 'power' || n.id.includes('battery'));
+  const hasInput = nodes.some((node) => (
+    node.category.toLowerCase() === 'input'
+    || node.name.toLowerCase().includes('touch')
+    || node.name.toLowerCase().includes('button')
+  ));
+  const hasPowerNode = nodes.some((node) => (
+    node.category.toLowerCase() === 'power'
+    || node.name.toLowerCase().includes('battery')
+    || node.id.toLowerCase().includes('battery')
+  ));
 
   if (!hasInput) {
     layouts.product!.push({
@@ -141,122 +155,93 @@ export const generateEditorLayouts = (project: Project): {
     });
   }
 
-  // 2. MECHANICAL LAYOUT
-  if (isRing) {
-    // Wearable Ring profile
-    const ringItems = [
-      { id: "outer_shell", name: "Outer Casing Shell", r: 80, stroke: "#0f172a", w: 10 },
-      { id: "inner_shell", name: "Inner Sleeve Comfort", r: 60, stroke: "#334155", w: 5 },
-      { id: "flex_pcb_arc", name: "Main Flex FPC Zone", r: 66, stroke: "#10b981", w: 2 },
-      { id: "battery_pouch", name: "LiPo Battery Pouch", r: 65, stroke: "#f43f5e", w: 4, angle: 180 },
-      { id: "haptic_cavity", name: "LRA Haptics Cavity", r: 52, stroke: "#eab308", w: 10, angle: 90 },
-      { id: "charging_contacts", name: "Charge Pins Contacts", r: 76, stroke: "#eab308", w: 6, angle: 270 },
-      { id: "antenna_keepout", name: "BLE Antenna Keepout", r: 66, stroke: "#6366f1", w: 8, angle: 0 }
-    ];
-    ringItems.forEach((item) => {
-      layouts.mechanical!.push({
-        id: `obj_m_${item.id}`,
-        mode: "mechanical",
-        sourceType: "mechanical-zone",
-        label: item.name,
-        kind: "circular-zone",
-        x: 300,
-        y: 200,
-        width: item.r * 2,
-        height: item.r * 2,
-        layer: "Enclosure",
-        metadata: {
-          widthMm: item.w,
-          angleDeg: item.angle || 0
-        }
-      });
-    });
-    
-    // Dimension labels
+  // 2. MECHANICAL LAYOUT PROJECTION
+  // This canvas is a view over explicit engineering geometry. It never creates
+  // product-specific demo geometry or substitutes UI coordinates for CAD truth.
+  const mechanicalDisplayScale = 4;
+  mechanical.objects.forEach((object) => {
+    const widthMm = object.shape === 'circle'
+      ? (object.radiusMm || 0) * 2
+      : object.widthMm || 0;
+    const heightMm = object.shape === 'circle'
+      ? (object.radiusMm || 0) * 2
+      : object.heightMm || 0;
+
     layouts.mechanical!.push({
-      id: "obj_m_dim_id",
+      id: `obj_m_${object.id}`,
+      mode: "mechanical",
+      sourceType: "mechanical-zone",
+      sourceId: object.id,
+      label: object.name,
+      kind: object.shape === 'circle' ? "circular-zone" : "rectangular-zone",
+      x: 80 + object.xMm * mechanicalDisplayScale,
+      y: 60 + object.yMm * mechanicalDisplayScale,
+      width: Math.max(24, widthMm * mechanicalDisplayScale),
+      height: Math.max(24, heightMm * mechanicalDisplayScale),
+      rotation: object.rotationDeg,
+      layer: object.layer || "Mechanical",
+      locked: object.locked,
+      visible: object.visible,
+      metadata: {
+        authoritySource: "canonical",
+        engineeringType: object.type,
+        displayProjectionOnly: true,
+      }
+    });
+  });
+
+  mechanical.dimensions.forEach((dimension) => {
+    const midpointX = (dimension.from.xMm + dimension.to.xMm) / 2;
+    const midpointY = (dimension.from.yMm + dimension.to.yMm) / 2;
+    layouts.mechanical!.push({
+      id: `obj_m_dim_${dimension.id}`,
       mode: "mechanical",
       sourceType: "dimension",
-      label: "ID: Ø 18.5 mm",
+      sourceId: dimension.id,
+      label: `${dimension.name}: ${dimension.valueMm} mm`,
       kind: "label",
-      x: 300,
-      y: 135,
-      width: 80,
-      height: 20,
-      layer: "Dimensions"
+      x: 80 + midpointX * mechanicalDisplayScale,
+      y: 60 + midpointY * mechanicalDisplayScale,
+      width: 120,
+      height: 24,
+      layer: "Dimensions",
+      metadata: {
+        authoritySource: "canonical",
+        valueMm: dimension.valueMm,
+        displayProjectionOnly: true,
+      }
     });
-    layouts.mechanical!.push({
-      id: "obj_m_dim_od",
-      mode: "mechanical",
-      sourceType: "dimension",
-      label: "OD: Ø 22.5 mm",
-      kind: "label",
-      x: 300,
-      y: 75,
-      width: 80,
-      height: 20,
-      layer: "Dimensions"
-    });
-  } else {
-    // Rectangular mechanical box
-    const mechBox = [
-      { id: "outer_casing", name: "Outer Casing Enclosure", x: 100, y: 80, w: 320, h: 200, stroke: "#0f172a" },
-      { id: "pcb_envelope", name: "Main PCBA Envelope", x: 120, y: 100, w: 280, h: 160, stroke: "#10b981" },
-      { id: "battery_pocket", name: "LiPo Battery Pocket", x: 140, y: 120, w: 80, h: 80, stroke: "#f43f5e" },
-      { id: "usb_port", name: "USB Charger Cutout", x: 90, y: 170, w: 20, h: 30, stroke: "#eab308" }
-    ];
-    mechBox.forEach((item) => {
-      layouts.mechanical!.push({
-        id: `obj_m_${item.id}`,
-        mode: "mechanical",
-        sourceType: "mechanical-zone",
-        label: item.name,
-        kind: "rectangular-zone",
-        x: item.x,
-        y: item.y,
-        width: item.w,
-        height: item.h,
-        layer: "Enclosure"
-      });
-    });
-  }
+  });
 
-  // 3. EXPLODED ASSEMBLY LAYOUT
-  const assemblySteps = [
-    { id: "outer_casing", label: "01. Outer Protection Enclosure", step: 1, method: "SLA Resin / CNC Metal" },
-    { id: "seal_gasket", label: "02. Adhesive Waterproof Gasket", step: 2, method: "UV Cure Adhesive" },
-    { id: "pcba_core", label: "03. Main PCBA Core Assembly", step: 3, method: "Reflow Solder" },
-    { id: "components_layer", label: "04. Placed SMT Components", step: 4, method: "SMD Solder" },
-    { id: "battery_layer", label: "05. Lithium Ion Pouch Cell", step: 5, method: "Contact spring / Tape" },
-    { id: "sensor_layer", label: "06. Haptics / Sensor Modules", step: 6, method: "Epoxy potting" },
-    { id: "inner_sleeve", label: "07. Biocompatible Comfort Liner", step: 7, method: "Slid-fit Adhesive" },
-    { id: "inspection_point", label: "08. Factory QA Test Point", step: 8, method: "Spring Probe Test jig" }
-  ];
-
-  assemblySteps.forEach((step, idx) => {
+  // 3. ASSEMBLY LAYOUT PROJECTION
+  const assemblyLayers = [...mechanical.assemblyLayers].sort((a, b) => a.order - b.order);
+  assemblyLayers.forEach((layer, index) => {
     layouts.assembly!.push({
-      id: `obj_a_${step.id}`,
+      id: `obj_a_${layer.id}`,
       mode: "assembly",
       sourceType: "assembly-layer",
-      label: step.label,
+      sourceId: layer.id,
+      label: `${String(layer.order).padStart(2, '0')}. ${layer.name}`,
       kind: "layer",
       x: 150,
-      y: 50 + idx * 55,
+      y: 50 + index * 55,
       width: 350,
       height: 38,
       layer: "Assembly Steps",
       metadata: {
-        stepNumber: step.step,
-        method: step.method
+        stepNumber: layer.order,
+        material: layer.material,
+        method: layer.fasteningMethod,
+        authoritySource: "canonical",
       }
     });
 
-    if (idx < assemblySteps.length - 1) {
+    if (index < assemblyLayers.length - 1) {
       connections.push({
-        id: `conn_a_${idx}`,
+        id: `conn_a_${layer.id}_${assemblyLayers[index + 1].id}`,
         mode: "assembly",
-        sourceObjectId: `obj_a_${step.id}`,
-        targetObjectId: `obj_a_${assemblySteps[idx + 1].id}`,
+        sourceObjectId: `obj_a_${layer.id}`,
+        targetObjectId: `obj_a_${assemblyLayers[index + 1].id}`,
         label: "next step",
         kind: "assembly"
       });
@@ -333,9 +318,16 @@ export const generateEditorLayouts = (project: Project): {
     });
 
     boardComponents.forEach((c, idx) => {
-      // Deterministic auto-placement fallback positions if not already set
-      const xVal = c.placementX || (120 + (idx % 5) * 80);
-      const yVal = c.placementY || (100 + Math.floor(idx / 5) * 55);
+      const placement = resolvePcbPlacement(c);
+      // Generic editor layout coordinates are only a display projection. If no
+      // engineering placement exists, use deterministic UI coordinates without
+      // writing them back into PCB geometry.
+      const xVal = placement.placed && placement.xMm !== undefined
+        ? placement.xMm
+        : 120 + (idx % 5) * 80;
+      const yVal = placement.placed && placement.yMm !== undefined
+        ? placement.yMm
+        : 100 + Math.floor(idx / 5) * 55;
 
       layouts.components!.push({
         id: `obj_c_${c.id}`,
@@ -348,8 +340,8 @@ export const generateEditorLayouts = (project: Project): {
         y: yVal,
         width: c.referenceDesignator.startsWith('U') ? 44 : 24,
         height: c.referenceDesignator.startsWith('U') ? 30 : 16,
-        rotation: c.rotationDeg || 0,
-        layer: c.side === 'Bottom' ? "Bottom SMT" : "Top SMT",
+        rotation: placement.rotationDeg,
+        layer: placement.side === 'Bottom' ? "Bottom SMT" : "Top SMT",
         metadata: {
           partName: c.componentName,
           footprint: c.footprint || c.packageName || 'STD',
@@ -644,8 +636,9 @@ export const generateEditorLayouts = (project: Project): {
   });
 
   testing.forEach((t, idx) => {
-    const stage = t.category || "EVT";
-    const colIdx = lanes.indexOf(stage.toUpperCase()) !== -1 ? lanes.indexOf(stage.toUpperCase()) : 0;
+    const stage = t.stage || t.category || "EVT";
+    const normalizedStage = stage === 'Factory QA' ? 'QA' : stage.toUpperCase();
+    const colIdx = lanes.indexOf(normalizedStage) !== -1 ? lanes.indexOf(normalizedStage) : 0;
 
     layouts.testing!.push({
       id: `obj_t_test_${t.id}`,
@@ -661,7 +654,8 @@ export const generateEditorLayouts = (project: Project): {
       layer: "Test Cards",
       metadata: {
         status: t.status,
-        criteria: t.passCriteria
+        criteria: t.passCriteria.join('; '),
+        authoritySource: t.source
       }
     });
   });
@@ -724,44 +718,44 @@ export const generateEditorLayouts = (project: Project): {
 
 export const autoPlaceComponents = (project: Project): BoardComponent[] => {
   const components = [...(project.boardComponents || [])];
-  
-  components.forEach((c, idx) => {
-    if (c.lockedPlacement) return;
 
-    const ref = c.referenceDesignator.toUpperCase();
-    let x = 150;
-    let y = 120;
-    let rot = 0;
+  return components.map((component, idx) => {
+    const currentPlacement = resolvePcbPlacement(component);
+    if (currentPlacement.locked) return component;
+
+    const ref = component.referenceDesignator.toUpperCase();
+    let xMm = 150;
+    let yMm = 120;
+    let rotationDeg = 0;
 
     if (ref.startsWith('U1') || ref.startsWith('MCU')) {
-      // Processor center
-      x = 220;
-      y = 110;
-    } else if (ref.startsWith('ANT') || c.placementCriticality === 'RF Critical') {
-      // Antenna edge
-      x = 350;
-      y = 110;
+      xMm = 220;
+      yMm = 110;
+    } else if (ref.startsWith('ANT') || component.placementCriticality === 'RF Critical') {
+      xMm = 350;
+      yMm = 110;
     } else if (ref.startsWith('J') || ref.startsWith('POGO') || ref.startsWith('TP')) {
-      // Connectors/pads edge
-      x = 100 + (idx % 3) * 40;
-      y = 65;
+      xMm = 100 + (idx % 3) * 40;
+      yMm = 65;
     } else if (ref.startsWith('U3') || ref.startsWith('U4') || ref.startsWith('Q') || ref.startsWith('D')) {
-      // Power / charger near battery pogo
-      x = 150;
-      y = 160;
-      rot = 90;
+      xMm = 150;
+      yMm = 160;
+      rotationDeg = 90;
     } else {
-      // Passives scatter near center
-      x = 180 + (idx % 6) * 30;
-      y = 90 + (idx % 2) * 25;
+      xMm = 180 + (idx % 6) * 30;
+      yMm = 90 + (idx % 2) * 25;
     }
 
-    c.placementX = x;
-    c.placementY = y;
-    c.rotationDeg = rot;
+    return applyCanonicalPcbPlacement(component, {
+      placed: true,
+      xMm,
+      yMm,
+      rotationDeg,
+      side: currentPlacement.side,
+      locked: false,
+      placementStatus: 'Needs Review',
+    });
   });
-
-  return components;
 };
 
 export const autoCreateNetsFromPinMap = (project: Project): NetItem[] => {
@@ -845,21 +839,23 @@ export const autoCreatePinMapFromCircuits = (project: Project): PinMapItem[] => 
 
 export const autoCreateFirmwareTasksFromHardware = (project: Project): FirmwareTask[] => {
   const tasks = [...(project.firmwareTasks || [])];
-  const nodes = project.nodes || [];
+  const architecture = resolveArchitectureProjection(project);
 
-  nodes.filter(n => n.type !== 'boundaryNode').forEach(n => {
-    const isInput = n.data?.category?.toLowerCase() === 'input' || n.data?.name?.toLowerCase().includes('touch');
-    const isFeedback = n.data?.category?.toLowerCase() === 'feedback' || n.data?.name?.toLowerCase().includes('haptic') || n.data?.name?.toLowerCase().includes('led');
-    const isRF = n.id.includes('rf') || n.id.includes('antenna') || n.data?.name?.toLowerCase().includes('wireless');
+  architecture.nodes.forEach((node) => {
+    const normalizedName = node.name.toLowerCase();
+    const normalizedCategory = node.category.toLowerCase();
+    const isInput = normalizedCategory === 'input' || normalizedName.includes('touch');
+    const isFeedback = normalizedCategory === 'feedback' || normalizedName.includes('haptic') || normalizedName.includes('led');
+    const isRF = node.id.toLowerCase().includes('rf') || node.id.toLowerCase().includes('antenna') || normalizedName.includes('wireless');
 
     if (isInput) {
       const exists = tasks.some(t => t.name.toLowerCase().includes('input') || t.name.toLowerCase().includes('debounce'));
       if (!exists) {
         tasks.push({
           id: `fw_task_auto_${Math.random()}_${Date.now()}`,
-          name: `Input driver polling loop: ${n.data.name}`,
+          name: `Input driver polling loop: ${node.name}`,
           type: "Driver",
-          linkedBlock: n.id,
+          linkedBlock: node.id,
           priority: "MVP",
           status: "Not Started",
           description: "Initialize hardware interrupt timers and configure debouncing algorithm for raw signal filters.",
@@ -874,9 +870,9 @@ export const autoCreateFirmwareTasksFromHardware = (project: Project): FirmwareT
       if (!exists) {
         tasks.push({
           id: `fw_task_auto_${Math.random()}_${Date.now()}`,
-          name: `Feedback alert driver: ${n.data.name}`,
+          name: `Feedback alert driver: ${node.name}`,
           type: "State",
-          linkedBlock: n.id,
+          linkedBlock: node.id,
           priority: "MVP",
           status: "Not Started",
           description: "Write PWM pulse registers generator to control coin motor vibration levels.",
@@ -893,7 +889,7 @@ export const autoCreateFirmwareTasksFromHardware = (project: Project): FirmwareT
           id: `fw_task_auto_${Math.random()}_${Date.now()}`,
           name: "BLE GATT Service advertising advertise loop",
           type: "BLE",
-          linkedBlock: n.id,
+          linkedBlock: node.id,
           priority: "MVP",
           status: "Not Started",
           description: "Initialize BLE stack, set UUID custom profiles, and publish button event updates.",

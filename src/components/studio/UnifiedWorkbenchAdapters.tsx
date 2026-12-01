@@ -1,70 +1,50 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
-import { useProjectStore } from '../../store/projectStore';
+import React, { useEffect } from 'react';
 import { useStudioContextStore, type MechanicalWorkbenchMode } from '../../store/studioContextStore';
+import {
+  useMechanicalWorkspaceUiStore,
+  type MechanicalRepresentation,
+} from '../../store/mechanicalWorkspaceUiStore';
 import { ComponentLibraryWorkbench } from '../component-library/ComponentLibraryWorkbench';
-import { BoardDesigner } from '../board/BoardDesigner';
-import { UnifiedSchematicEditor } from '../schematic/UnifiedSchematicEditor';
-import { MechanicalStudio } from '../mechanical/MechanicalStudio';
-import { UnifiedBoard3DView } from '../mechanical/UnifiedBoard3DView';
+import { EngineeringBoardWorkbench } from '../board/EngineeringBoardWorkbench';
+import { EngineeringSchematicWorkbench } from '../schematic/EngineeringSchematicWorkbench';
+import { EngineeringMechanicalWorkbench } from '../mechanical/EngineeringMechanicalWorkbench';
+import { Mechanical3DReview } from '../mechanical/Mechanical3DReview';
+import { MechanicalRepresentationTabs } from '../mechanical/MechanicalRepresentationTabs';
 
-export const UnifiedComponentLibraryWorkbench: React.FC = () => {
-  const boardComponents = useProjectStore((state) => state.boardComponents || []);
-  const previousIds = useRef(new Set(boardComponents.map((component) => component.id)));
-  const setActiveBoard = useStudioContextStore((state) => state.setActiveBoard);
-  const setActiveComponentDefinition = useStudioContextStore((state) => state.setActiveComponentDefinition);
-  const setActiveComponent = useStudioContextStore((state) => state.setActiveComponent);
+export const UnifiedComponentLibraryWorkbench: React.FC = () => <ComponentLibraryWorkbench />;
 
-  useEffect(() => {
-    const previous = previousIds.current;
-    const added = boardComponents.find((component) => !previous.has(component.id));
-    previousIds.current = new Set(boardComponents.map((component) => component.id));
-    if (!added) return;
-    setActiveBoard(added.boardId || null);
-    setActiveComponentDefinition(added.libraryId || null);
-    setActiveComponent(added.id);
-  }, [boardComponents, setActiveBoard, setActiveComponent, setActiveComponentDefinition]);
+export const UnifiedSchematicWorkbench: React.FC = () => <EngineeringSchematicWorkbench />;
 
-  return <ComponentLibraryWorkbench />;
-};
+export const UnifiedBoardDesignerWorkbench: React.FC = () => <EngineeringBoardWorkbench />;
 
-export const UnifiedSchematicWorkbench: React.FC = () => {
-  const activeComponentId = useStudioContextStore((state) => state.activeComponentId);
-  const activeBoardId = useStudioContextStore((state) => state.activeBoardId);
-  const activeNetName = useStudioContextStore((state) => state.activeNetName);
-  const boardComponents = useProjectStore((state) => state.boardComponents || []);
-  const placeComponentOnSchematic = useProjectStore((state) => state.placeComponentOnSchematic);
-  const setActiveComponentDefinition = useStudioContextStore((state) => state.setActiveComponentDefinition);
-  const setActiveComponent = useStudioContextStore((state) => state.setActiveComponent);
-
-  useEffect(() => {
-    const selected = boardComponents.find((component) => component.id === activeComponentId)
-      || boardComponents.find((component) => !activeBoardId || component.boardId === activeBoardId);
-    if (!selected) return;
-    if (!activeComponentId) setActiveComponent(selected.id);
-    if (selected.libraryId) setActiveComponentDefinition(selected.libraryId);
-    if (selected.schematic?.placed) return;
-
-    const boardPeers = boardComponents.filter((component) => component.boardId === selected.boardId && component.schematic?.placed);
-    const column = boardPeers.length % 4;
-    const row = Math.floor(boardPeers.length / 4);
-    placeComponentOnSchematic(selected.id, 140 + column * 180, 140 + row * 140);
-  }, [activeBoardId, activeComponentId, boardComponents, placeComponentOnSchematic, setActiveComponent, setActiveComponentDefinition]);
-
-  return <UnifiedSchematicEditor key={`${activeBoardId || ''}:${activeComponentId || ''}:${activeNetName || ''}`} />;
-};
-
-export const UnifiedBoardDesignerWorkbench: React.FC = () => {
-  const activeBoardId = useStudioContextStore((state) => state.activeBoardId);
-  const activeComponentId = useStudioContextStore((state) => state.activeComponentId);
-  const activeNetName = useStudioContextStore((state) => state.activeNetName);
-  return <BoardDesigner key={`${activeBoardId || ''}:${activeComponentId || ''}:${activeNetName || ''}`} />;
-};
+export function mechanicalRepresentationForLegacyMode(mode: MechanicalWorkbenchMode): MechanicalRepresentation {
+  if (mode === 'assembly') return 'assembly';
+  if (mode === 'webgl-3d' || mode === '3d-preview') return 'review-3d';
+  return 'layout';
+}
 
 export const UnifiedMechanicalWorkbench: React.FC<{ defaultMode: MechanicalWorkbenchMode }> = ({ defaultMode }) => {
   const requestedMode = useStudioContextStore((state) => state.requestedMechanicalMode);
-  const resolvedMode = requestedMode || defaultMode;
-  if (resolvedMode === 'webgl-3d') return <UnifiedBoard3DView />;
-  return <MechanicalStudio key={resolvedMode} initialMode={resolvedMode} />;
+  const requestMechanicalMode = useStudioContextStore((state) => state.requestMechanicalMode);
+  const representation = useMechanicalWorkspaceUiStore((state) => state.representation);
+  const setRepresentation = useMechanicalWorkspaceUiStore((state) => state.setRepresentation);
+
+  useEffect(() => {
+    const incomingMode = requestedMode || defaultMode;
+    setRepresentation(mechanicalRepresentationForLegacyMode(incomingMode));
+    if (requestedMode) requestMechanicalMode(null);
+  }, [defaultMode, requestMechanicalMode, requestedMode, setRepresentation]);
+
+  return (
+    <section className="flex h-full min-h-0 flex-col overflow-hidden" data-workbench="mechanical" data-mechanical-representation={representation}>
+      <MechanicalRepresentationTabs />
+      <div className="min-h-0 flex-1 overflow-hidden">
+        {representation === 'review-3d' && <Mechanical3DReview />}
+        {representation === 'assembly' && <EngineeringMechanicalWorkbench initialMode="assembly" />}
+        {representation === 'layout' && <EngineeringMechanicalWorkbench initialMode="canvas" />}
+      </div>
+    </section>
+  );
 };

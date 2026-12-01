@@ -1,474 +1,265 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
+import { ClipboardCheck, Link2, Plus, Ruler, TestTube2, Trash2 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
-import { ValidationTest, ValidationMeasurement, ValidationEvidence, ValidationTestStep } from '../../types';
-import { evaluateValidationMeasurement, calculateTestStatus } from '../../lib/validation/measurementEvaluation';
-import { calculateRequirementCoverage, CoverageEntry } from '../../lib/validation/validationCoverage';
-import { Plus, Trash2, CheckCircle, XCircle, AlertCircle, HelpCircle } from 'lucide-react';
+import { useValidationWorkspaceUiStore } from '../../store/validationWorkspaceUiStore';
+import type { ValidationEvidence, ValidationMeasurement, ValidationTest, ValidationTestStep } from '../../types';
+import { calculateRequirementCoverage } from '../../lib/validation/validationCoverage';
+import { useFeedback } from '../feedback/FeedbackProvider';
 
 interface ValidationStudioProps {
   initialMode?: string;
 }
 
+type ValidationMode = 'tests' | 'coverage' | 'factory-qa';
+
+const inputClass = 'h-8 w-full border border-slate-300 bg-white px-2 text-[10px] text-slate-800 outline-none focus:border-slate-500';
+const textAreaClass = 'w-full resize-y border border-slate-300 bg-white p-2.5 text-[10px] leading-5 text-slate-800 outline-none focus:border-slate-500';
+
+function normalizeMode(initialMode?: string): ValidationMode {
+  if (initialMode === 'coverage' || initialMode === 'factory-qa') return initialMode;
+  return 'tests';
+}
+
+function statusTone(status: string): string {
+  if (status === 'Covered') return 'text-emerald-700';
+  if (status === 'Partially Covered') return 'text-amber-700';
+  return 'text-slate-500';
+}
+
+function nextScopedId(prefix: string, ownerId: string, existingIds: string[]): string {
+  let sequence = 1;
+  let candidate = `${prefix}_${ownerId}_${sequence}`;
+  while (existingIds.includes(candidate)) {
+    sequence += 1;
+    candidate = `${prefix}_${ownerId}_${sequence}`;
+  }
+  return candidate;
+}
+
 export const ValidationStudio: React.FC<ValidationStudioProps> = ({ initialMode }) => {
   const store = useProjectStore();
-  const [mode, setMode] = useState<'tests' | 'coverage' | 'factory-qa'>(
-    (initialMode === 'coverage' || initialMode === 'factory-qa') ? initialMode : 'tests'
-  );
-  const [selectedTestId, setSelectedTestId] = useState<string | null>(null);
+  const feedback = useFeedback();
+  const mode = normalizeMode(initialMode);
+  const selectedTestId = useValidationWorkspaceUiStore((state) => state.selectedTestId);
+  const setSelectedTestId = useValidationWorkspaceUiStore((state) => state.setSelectedTestId);
+  const setInspectorOpen = useValidationWorkspaceUiStore((state) => state.setInspectorOpen);
 
-  const validationTests = store.validationTests || [];
-  const requirements = store.requirements || [];
+  const validationTests = store.validationTests ?? [];
+  const requirements = store.requirements ?? [];
+  const visibleTests = mode === 'factory-qa'
+    ? validationTests.filter((test) => test.stage === 'Factory QA')
+    : validationTests;
+  const selectedTest = selectedTestId
+    ? visibleTests.find((test) => test.id === selectedTestId) ?? null
+    : null;
 
-  const selectedTest = selectedTestId ? validationTests.find(t => t.id === selectedTestId) : null;
-
-  const tabs = [
-    { id: 'tests' as const, label: 'Tests' },
-    { id: 'coverage' as const, label: 'Coverage' },
-    { id: 'factory-qa' as const, label: 'Factory QA' },
-  ];
-
-  const handleAddTest = () => {
-    store.executeProjectCommand('ADD_TEST', 'Add validation test', () =>
-      store.addValidationTest({
-        name: `Test ${validationTests.length + 1}`,
-        stage: 'EVT', category: 'Requirement',
-        linkedRequirementIds: [], linkedArchitectureNodeIds: [], linkedComponentIds: [],
-        linkedNetIds: [], linkedFirmwareModuleIds: [],
-        steps: [], measurements: [], passCriteria: [],
-        status: 'Not Started', evidence: [],
-      })
-    );
-  };
-
-  const handleAddStep = () => {
-    if (!selectedTest) return;
-    const newStep: ValidationTestStep = {
-      stepNumber: selectedTest.steps.length + 1,
-      instruction: '', expectedResult: '', completed: false,
-    };
-    store.executeProjectCommand('ADD_STEP', 'Add test step', () =>
-      store.updateValidationTest(selectedTest.id, { steps: [...selectedTest.steps, newStep] })
-    );
-  };
-
-  const handleAddMeasurement = () => {
-    if (!selectedTest) return;
-    const newMeas: ValidationMeasurement = {
-      id: `meas_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-      name: '', type: 'Numeric', required: true, status: 'Untested',
-    };
-    store.executeProjectCommand('ADD_MEAS', 'Add measurement', () =>
-      store.updateValidationTest(selectedTest.id, { measurements: [...selectedTest.measurements, newMeas] })
-    );
-  };
-
-  const handleAddEvidence = () => {
-    if (!selectedTest) return;
-    const newEvidence: ValidationEvidence = {
-      id: `ev_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-      type: 'Text', value: '', createdAt: new Date().toISOString(),
-    };
-    store.executeProjectCommand('ADD_EVIDENCE', 'Add evidence', () =>
-      store.updateValidationTest(selectedTest.id, { evidence: [...selectedTest.evidence, newEvidence] })
-    );
-  };
-
-  const statusIcon = (status: string) => {
-    switch (status) {
-      case 'Passed': case 'Pass': return <CheckCircle size={12} color="#22c55e" />;
-      case 'Failed': case 'Fail': return <XCircle size={12} color="#ef4444" />;
-      case 'In Progress': return <AlertCircle size={12} color="#f59e0b" />;
-      default: return <HelpCircle size={12} color="#94a3b8" />;
+  const addTest = () => {
+    const factory = mode === 'factory-qa';
+    const beforeIds = new Set((useProjectStore.getState().validationTests ?? []).map((test) => test.id));
+    store.executeProjectCommand(factory ? 'ADD_QA' : 'ADD_TEST', factory ? 'Add Factory QA test' : 'Add validation test', () => {
+      useProjectStore.getState().addValidationTest({
+        name: factory ? `Factory QA ${visibleTests.length + 1}` : `Test ${validationTests.length + 1}`,
+        stage: factory ? 'Factory QA' : 'EVT',
+        category: factory ? 'Manufacturing' : 'Requirement',
+        linkedRequirementIds: [],
+        linkedArchitectureNodeIds: [],
+        linkedComponentIds: [],
+        linkedNetIds: [],
+        linkedFirmwareModuleIds: [],
+        steps: [],
+        measurements: [],
+        passCriteria: [],
+        status: 'Not Started',
+        evidence: [],
+      });
+    });
+    const created = (useProjectStore.getState().validationTests ?? []).find((test) => !beforeIds.has(test.id));
+    if (created) {
+      setSelectedTestId(created.id);
+      setInspectorOpen(true);
     }
   };
 
-  // Coverage mode
+  const addStep = () => {
+    if (!selectedTest) return;
+    const newStep: ValidationTestStep = {
+      stepNumber: selectedTest.steps.length + 1,
+      instruction: '',
+      expectedResult: '',
+      completed: false,
+    };
+    store.executeProjectCommand('ADD_STEP', 'Add validation procedure step', () => {
+      store.updateValidationTest(selectedTest.id, { steps: [...selectedTest.steps, newStep] });
+    });
+  };
+
+  const addMeasurement = () => {
+    if (!selectedTest) return;
+    const id = nextScopedId('meas', selectedTest.id, selectedTest.measurements.map((item) => item.id));
+    const measurement: ValidationMeasurement = {
+      id,
+      name: '',
+      type: 'Numeric',
+      required: true,
+      status: 'Untested',
+    };
+    store.executeProjectCommand('ADD_MEAS', 'Add validation measurement definition', () => {
+      store.updateValidationTest(selectedTest.id, { measurements: [...selectedTest.measurements, measurement] });
+    });
+  };
+
+  const addDefinitionReference = () => {
+    if (!selectedTest) return;
+    const id = nextScopedId('ref', selectedTest.id, selectedTest.evidence.map((item) => item.id));
+    const reference: ValidationEvidence = {
+      id,
+      type: 'Text',
+      value: '',
+      createdAt: new Date().toISOString(),
+      notes: 'Definition/reference metadata only — not validation run evidence.',
+    };
+    store.executeProjectCommand('ADD_TEST_REFERENCE', 'Add validation definition reference', () => {
+      store.updateValidationTest(selectedTest.id, { evidence: [...selectedTest.evidence, reference] });
+    });
+  };
+
+  const deleteTest = async () => {
+    if (!selectedTest) return;
+    const confirmed = await feedback.confirm({
+      title: `Delete ${selectedTest.name}?`,
+      description: 'This removes the editable test definition from current project state. Historical validation runs remain separate records.',
+      confirmLabel: 'Delete test',
+      cancelLabel: 'Keep test',
+      variant: 'destructive',
+    });
+    if (!confirmed) return;
+    store.executeProjectCommand('DEL_TEST', `Delete validation test ${selectedTest.name}`, () => store.deleteValidationTest(selectedTest.id));
+    setSelectedTestId(null);
+  };
+
+  const updateStep = (index: number, patch: Partial<ValidationTestStep>) => {
+    if (!selectedTest) return;
+    const steps = selectedTest.steps.map((step, itemIndex) => itemIndex === index ? { ...step, ...patch } : step);
+    store.updateValidationTest(selectedTest.id, { steps });
+  };
+
+  const updateMeasurement = (index: number, patch: Partial<ValidationMeasurement>) => {
+    if (!selectedTest) return;
+    const measurements = selectedTest.measurements.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item);
+    store.updateValidationTest(selectedTest.id, { measurements });
+  };
+
+  const updateReference = (index: number, patch: Partial<ValidationEvidence>) => {
+    if (!selectedTest) return;
+    const evidence = selectedTest.evidence.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item);
+    store.updateValidationTest(selectedTest.id, { evidence });
+  };
+
   if (mode === 'coverage') {
     const coverage = calculateRequirementCoverage(requirements, validationTests);
-    const covered = coverage.filter(c => c.status === 'Covered').length;
-    const total = coverage.length;
-
+    const covered = coverage.filter((entry) => entry.status === 'Covered').length;
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-        <div style={{ display: 'flex', gap: 4, padding: '6px 12px', borderBottom: '1px solid #e2e8f0', background: 'white' }}>
-          {tabs.map(t => (
-            <button key={t.id} onClick={() => setMode(t.id)}
-              style={{ ...tabStyle, fontWeight: mode === t.id ? 700 : 400, borderBottom: mode === t.id ? '2px solid #3b82f6' : 'none' }}>
-              {t.label}
-            </button>
-          ))}
-          <div style={{ flex: 1 }} />
-          <span style={{ fontSize: 11, color: '#64748b', alignSelf: 'center' }}>
-            {covered}/{total} covered ({total > 0 ? Math.round(covered / total * 100) : 0}%)
-          </span>
+      <section className="flex h-full min-h-0 flex-col overflow-hidden bg-white" aria-label="Requirement coverage workspace">
+        <div className="flex min-h-10 shrink-0 items-center gap-3 border-b border-slate-300 bg-[#f8f6f0] px-3">
+          <ClipboardCheck className="h-4 w-4 text-slate-500" aria-hidden="true" />
+          <div className="min-w-0 flex-1"><p className="text-[10px] font-semibold text-slate-900">Requirement coverage</p><p className="text-[8px] text-slate-500">Traceability only. A linked definition is not a passing run.</p></div>
+          <span className="font-mono text-[9px] text-slate-500">{covered}/{coverage.length} covered</span>
         </div>
-        <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-            <thead>
-              <tr style={{ background: '#f8fafc' }}>
-                <th style={thStyle}>Requirement</th>
-                <th style={thStyle}>Priority</th>
-                <th style={thStyle}>Linked Tests</th>
-                <th style={thStyle}>Passed</th>
-                <th style={thStyle}>Failed</th>
-                <th style={thStyle}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {coverage.map(c => (
-                <tr key={c.requirementId}>
-                  <td style={tdStyle}>{c.requirementTitle}</td>
-                  <td style={tdStyle}>{c.priority}</td>
-                  <td style={tdStyle}>{c.linkedTestIds.length}</td>
-                  <td style={tdStyle}>{c.passedTestIds.length}</td>
-                  <td style={tdStyle}>{c.failedTestIds.length}</td>
-                  <td style={{ ...tdStyle, fontWeight: 600, color: statusColor(c.status) }}>{c.status}</td>
-                </tr>
+        <div className="min-h-0 flex-1 overflow-auto">
+          <table className="w-full min-w-[760px] border-collapse text-left text-[10px]">
+            <thead className="sticky top-0 z-10 bg-[#f5f1e8] text-slate-600"><tr><th className="border-b border-slate-300 px-3 py-2">Requirement</th><th className="border-b border-slate-300 px-3 py-2">Priority</th><th className="border-b border-slate-300 px-3 py-2">Linked tests</th><th className="border-b border-slate-300 px-3 py-2">Passed</th><th className="border-b border-slate-300 px-3 py-2">Failed</th><th className="border-b border-slate-300 px-3 py-2">State</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {coverage.map((entry) => (
+                <tr key={entry.requirementId}><td className="px-3 py-2.5 font-medium text-slate-900">{entry.requirementTitle}</td><td className="px-3 py-2.5 text-slate-600">{entry.priority}</td><td className="px-3 py-2.5 font-mono text-slate-600">{entry.linkedTestIds.length}</td><td className="px-3 py-2.5 font-mono text-slate-600">{entry.passedTestIds.length}</td><td className="px-3 py-2.5 font-mono text-slate-600">{entry.failedTestIds.length}</td><td className={`px-3 py-2.5 font-semibold ${statusTone(entry.status)}`}>{entry.status}</td></tr>
               ))}
             </tbody>
           </table>
+          {coverage.length === 0 && <div className="grid min-h-64 place-items-center p-8 text-center"><div><ClipboardCheck className="mx-auto h-7 w-7 text-slate-300" /><p className="mt-3 text-sm font-semibold text-slate-800">No requirements to evaluate</p><p className="mt-1 text-xs text-slate-500">Create measurable requirements and link explicit test definitions.</p></div></div>}
         </div>
-      </div>
+      </section>
     );
   }
 
-  // Factory QA mode
-  if (mode === 'factory-qa') {
-    const factoryTests = validationTests.filter(t => t.stage === 'Factory QA');
+  if (!selectedTest) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-        <div style={{ display: 'flex', gap: 4, padding: '6px 12px', borderBottom: '1px solid #e2e8f0', background: 'white' }}>
-          {tabs.map(t => (
-            <button key={t.id} onClick={() => setMode(t.id)}
-              style={{ ...tabStyle, fontWeight: mode === t.id ? 700 : 400, borderBottom: mode === t.id ? '2px solid #3b82f6' : 'none' }}>
-              {t.label}
-            </button>
-          ))}
+      <section className="grid h-full min-h-0 place-items-center bg-white p-8 text-center" aria-label={mode === 'factory-qa' ? 'Factory QA definition workspace' : 'Validation definition workspace'}>
+        <div className="max-w-sm">
+          <TestTube2 className="mx-auto h-8 w-8 text-slate-300" aria-hidden="true" />
+          <h2 className="mt-3 text-sm font-semibold text-slate-800">Select a test definition</h2>
+          <p className="mt-1 text-xs leading-5 text-slate-500">Opening Validation never chooses a test for you. Select one in the Project Drawer or create a new definition explicitly.</p>
+          <button type="button" onClick={addTest} className="mt-3 inline-flex h-8 items-center gap-1.5 bg-slate-950 px-3 text-[10px] font-semibold text-white"><Plus className="h-3.5 w-3.5" /> {mode === 'factory-qa' ? 'Create Factory QA test' : 'Create test'}</button>
         </div>
-        <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-            <div style={{ fontWeight: 700, fontSize: 14, color: '#1e293b' }}>Factory QA Tests</div>
-            <button onClick={() => {
-              store.executeProjectCommand('ADD_QA', 'Add Factory QA test', () =>
-                store.addValidationTest({
-                  name: `Factory QA ${factoryTests.length + 1}`, stage: 'Factory QA', category: 'Manufacturing',
-                  linkedRequirementIds: [], linkedArchitectureNodeIds: [], linkedComponentIds: [],
-                  linkedNetIds: [], linkedFirmwareModuleIds: [],
-                  steps: [], measurements: [], passCriteria: [],
-                  status: 'Not Started', evidence: [],
-                })
-              );
-            }} style={btnStyle}><Plus size={12} /> Add Factory QA Test</button>
-          </div>
-          {factoryTests.map(test => {
-            const calcStatus = calculateTestStatus(test);
-            return (
-              <div key={test.id} style={{ padding: 12, marginBottom: 8, background: 'white', border: '1px solid #e2e8f0', borderRadius: 8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {statusIcon(calcStatus)}
-                    <span style={{ fontWeight: 600, fontSize: 13 }}>{test.name}</span>
-                  </div>
-                  <span style={{ fontSize: 11, color: statusColor(calcStatus) }}>{calcStatus}</span>
-                </div>
-                <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
-                  {test.measurements.length} measurements, {test.steps.length} steps, {test.evidence.length} evidence
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      </section>
     );
   }
 
-  // Tests mode (main)
+  const runCount = (store.validationRuns ?? []).filter((run) => run.testId === selectedTest.id).length;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      <div style={{ display: 'flex', gap: 4, padding: '6px 12px', borderBottom: '1px solid #e2e8f0', background: 'white', flexShrink: 0 }}>
-        {tabs.map(t => (
-          <button key={t.id} onClick={() => setMode(t.id)}
-            style={{ ...tabStyle, fontWeight: mode === t.id ? 700 : 400, borderBottom: mode === t.id ? '2px solid #3b82f6' : 'none' }}>
-            {t.label}
-          </button>
-        ))}
-        <div style={{ width: 1, height: 20, background: '#e2e8f0', margin: '0 8px' }} />
-        <button onClick={handleAddTest} style={btnStyle}><Plus size={12} /> Add Test</button>
-      </div>
-
-      <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
-        {/* Test list */}
-        <div style={{ width: 280, borderRight: '1px solid #e2e8f0', overflow: 'auto', flexShrink: 0, background: '#fafbfc', padding: 8 }}>
-          {validationTests.map(test => {
-            const calcStatus = calculateTestStatus(test);
-            return (
-              <div key={test.id} onClick={() => setSelectedTestId(test.id)}
-                style={{
-                  padding: '8px 10px', marginBottom: 4, borderRadius: 6, cursor: 'pointer',
-                  background: test.id === selectedTestId ? '#e0e7ff' : 'white', border: '1px solid #e2e8f0',
-                }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  {statusIcon(calcStatus)}
-                  <span style={{ fontWeight: 600, fontSize: 12, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{test.name}</span>
-                </div>
-                <div style={{ display: 'flex', gap: 4, marginTop: 2 }}>
-                  <span style={{ fontSize: 9, padding: '1px 4px', background: '#f1f5f9', borderRadius: 3, color: '#64748b' }}>{test.stage}</span>
-                  <span style={{ fontSize: 9, padding: '1px 4px', background: '#f1f5f9', borderRadius: 3, color: '#64748b' }}>{test.category}</span>
-                </div>
-              </div>
-            );
-          })}
+    <main className="h-full min-h-0 overflow-y-auto bg-white" aria-label={`Define ${selectedTest.name}`}>
+      <div className="mx-auto max-w-5xl px-4 py-4 sm:px-6">
+        <div className="flex flex-col gap-3 border-b border-slate-300 pb-4 sm:flex-row sm:items-start">
+          <div className="min-w-0 flex-1">
+            <div className="text-[8px] font-semibold uppercase tracking-[0.12em] text-slate-400">Definition · {runCount} recorded run{runCount === 1 ? '' : 's'}</div>
+            <label className="sr-only" htmlFor={`validation-name-${selectedTest.id}`}>Test name</label>
+            <input id={`validation-name-${selectedTest.id}`} value={selectedTest.name} onChange={(event) => store.updateValidationTest(selectedTest.id, { name: event.target.value })} className="mt-1 w-full border-0 bg-transparent p-0 text-xl font-semibold tracking-tight text-slate-950 outline-none" />
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <select value={selectedTest.stage ?? 'EVT'} onChange={(event) => store.updateValidationTest(selectedTest.id, { stage: event.target.value as ValidationTest['stage'] })} className="h-8 border border-slate-300 bg-white px-2 text-[10px] font-semibold text-slate-700 outline-none"><option>EVT</option><option>DVT</option><option>PVT</option><option>Factory QA</option></select>
+              <select value={selectedTest.category ?? 'Requirement'} onChange={(event) => store.updateValidationTest(selectedTest.id, { category: event.target.value })} className="h-8 border border-slate-300 bg-white px-2 text-[10px] font-semibold text-slate-700 outline-none">{['Requirement', 'Mechanical', 'Electrical', 'Power', 'RF', 'Firmware', 'Thermal', 'Environmental', 'Manufacturing', 'DRC'].map((category) => <option key={category}>{category}</option>)}</select>
+              <span className="text-[9px] font-medium text-slate-400">Latest aggregate status: {selectedTest.status ?? 'Not Started'}</span>
+            </div>
+          </div>
+          <button type="button" onClick={() => void deleteTest()} className="inline-flex h-8 items-center gap-1.5 px-2.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /> Delete</button>
         </div>
 
-        {/* Test detail */}
-        <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
-          {selectedTest ? (
-            <>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-                <div>
-                  <input value={selectedTest.name} onChange={e => store.updateValidationTest(selectedTest.id, { name: e.target.value })}
-                    style={{ fontWeight: 700, fontSize: 16, border: 'none', outline: 'none', color: '#1e293b', width: 300 }} />
-                  <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                    <select value={selectedTest.stage} onChange={e => store.executeProjectCommand('UPDATE_STAGE', 'Change stage', () =>
-                      store.updateValidationTest(selectedTest.id, { stage: e.target.value as ValidationTest['stage'] })
-                    )} style={selectSmall}>
-                      {['EVT', 'DVT', 'PVT', 'Factory QA'].map(s => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                    <select value={selectedTest.category} onChange={e => store.updateValidationTest(selectedTest.id, { category: e.target.value as ValidationTest['category'] })}
-                      style={selectSmall}>
-                      {['Requirement', 'Mechanical', 'Electrical', 'Power', 'RF', 'Firmware', 'Thermal', 'Environmental', 'Manufacturing'].map(c =>
-                        <option key={c} value={c}>{c}</option>
-                      )}
-                    </select>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: statusColor(calculateTestStatus(selectedTest)) }}>
-                      {calculateTestStatus(selectedTest)}
-                    </span>
-                  </div>
-                </div>
-                <button onClick={() => { store.executeProjectCommand('DEL_TEST', 'Delete test', () => store.deleteValidationTest(selectedTest.id)); setSelectedTestId(null); }}
-                  style={{ ...btnStyle, color: '#ef4444' }}><Trash2 size={12} /> Delete</button>
-              </div>
+        <section className="border-b border-slate-200 py-5" aria-labelledby="validation-links-title">
+          <div className="flex items-center gap-2"><Link2 className="h-4 w-4 text-slate-400" /><div><h2 id="validation-links-title" className="text-sm font-semibold text-slate-900">Requirement links</h2><p className="text-[10px] text-slate-500">Traceability links only. They do not make the requirement verified.</p></div></div>
+          <div className="mt-3 grid gap-1 sm:grid-cols-2">
+            {requirements.map((requirement) => {
+              const linked = selectedTest.linkedRequirementIds.includes(requirement.id);
+              return <label key={requirement.id} className="flex min-h-9 cursor-pointer items-center gap-2 border border-slate-200 px-2.5 text-[10px] hover:bg-slate-50"><input type="checkbox" checked={linked} onChange={() => store.updateValidationTest(selectedTest.id, { linkedRequirementIds: linked ? selectedTest.linkedRequirementIds.filter((id) => id !== requirement.id) : [...selectedTest.linkedRequirementIds, requirement.id] })} /><span className="min-w-0 flex-1 truncate">{requirement.title}</span><span className="text-[8px] text-slate-400">{requirement.priority}</span></label>;
+            })}
+            {requirements.length === 0 && <p className="text-[10px] text-slate-400">No product requirements exist yet.</p>}
+          </div>
+        </section>
 
-              {/* Steps */}
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13 }}>Steps ({selectedTest.steps.length})</div>
-                  <button onClick={handleAddStep} style={btnStyle}><Plus size={10} /> Step</button>
-                </div>
-                {selectedTest.steps.map((step, i) => (
-                  <div key={i} style={{ display: 'flex', gap: 8, padding: '6px 0', borderBottom: '1px solid #f1f5f9', alignItems: 'flex-start' }}>
-                    <input type="checkbox" checked={step.completed} onChange={e => {
-                      const updated = [...selectedTest.steps];
-                      updated[i] = { ...step, completed: e.target.checked };
-                      store.executeProjectCommand('TOGGLE_STEP', 'Toggle step', () =>
-                        store.updateValidationTest(selectedTest.id, { steps: updated })
-                      );
-                    }} style={{ marginTop: 4 }} />
-                    <div style={{ flex: 1 }}>
-                      <input placeholder="Instruction" value={step.instruction} onChange={e => {
-                        const updated = [...selectedTest.steps];
-                        updated[i] = { ...step, instruction: e.target.value };
-                        store.updateValidationTest(selectedTest.id, { steps: updated });
-                      }} style={{ width: '100%', fontSize: 12, border: '1px solid #e2e8f0', borderRadius: 4, padding: '3px 6px', marginBottom: 2 }} />
-                      <input placeholder="Expected result" value={step.expectedResult} onChange={e => {
-                        const updated = [...selectedTest.steps];
-                        updated[i] = { ...step, expectedResult: e.target.value };
-                        store.updateValidationTest(selectedTest.id, { steps: updated });
-                      }} style={{ width: '100%', fontSize: 11, border: '1px solid #e2e8f0', borderRadius: 4, padding: '3px 6px', color: '#64748b' }} />
-                    </div>
-                    <button onClick={() => {
-                      const updated = selectedTest.steps.filter((_, j) => j !== i);
-                      store.updateValidationTest(selectedTest.id, { steps: updated });
-                    }} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#ef4444' }}><Trash2 size={12} /></button>
-                  </div>
-                ))}
-              </div>
+        <section className="border-b border-slate-200 py-5" aria-labelledby="validation-steps-title">
+          <div className="flex items-center justify-between gap-3"><div><h2 id="validation-steps-title" className="text-sm font-semibold text-slate-900">Procedure</h2><p className="text-[10px] text-slate-500">Define actions and expected outcomes. Completion is recorded during execution, not here.</p></div><button type="button" onClick={addStep} className="inline-flex h-8 items-center gap-1 border border-slate-300 px-2 text-[10px] font-semibold"><Plus className="h-3 w-3" /> Step</button></div>
+          <div className="mt-3 divide-y divide-slate-100 border-y border-slate-200">
+            {selectedTest.steps.map((step, index) => <div key={`${step.stepNumber}-${index}`} className="grid gap-2 px-2 py-2.5 md:grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_2rem]"><span className="grid h-8 place-items-center font-mono text-[10px] text-slate-400">{index + 1}</span><input value={step.instruction} onChange={(event) => updateStep(index, { instruction: event.target.value, completed: false })} placeholder="Operator action" className={inputClass} /><input value={step.expectedResult} onChange={(event) => updateStep(index, { expectedResult: event.target.value, completed: false })} placeholder="Expected result" className={inputClass} /><button type="button" onClick={() => store.updateValidationTest(selectedTest.id, { steps: selectedTest.steps.filter((_, itemIndex) => itemIndex !== index).map((item, itemIndex) => ({ ...item, stepNumber: itemIndex + 1 })) })} className="grid h-8 w-8 place-items-center text-rose-600 hover:bg-rose-50" aria-label={`Delete step ${index + 1}`}><Trash2 className="h-3.5 w-3.5" /></button></div>)}
+            {selectedTest.steps.length === 0 && <p className="py-5 text-center text-[10px] text-slate-400">No procedure steps defined.</p>}
+          </div>
+        </section>
 
-              {/* Measurements */}
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13 }}>Measurements ({selectedTest.measurements.length})</div>
-                  <button onClick={handleAddMeasurement} style={btnStyle}><Plus size={10} /> Measurement</button>
+        <section className="border-b border-slate-200 py-5" aria-labelledby="validation-measurements-title">
+          <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><Ruler className="h-4 w-4 text-slate-400" /><div><h2 id="validation-measurements-title" className="text-sm font-semibold text-slate-900">Measurement schema</h2><p className="text-[10px] text-slate-500">Expected values/tolerances belong to Define. Actual readings belong to Execute.</p></div></div><button type="button" onClick={addMeasurement} className="inline-flex h-8 items-center gap-1 border border-slate-300 px-2 text-[10px] font-semibold"><Plus className="h-3 w-3" /> Measurement</button></div>
+          <div className="mt-3 space-y-2">
+            {selectedTest.measurements.map((measurement, index) => (
+              <div key={measurement.id} className="border border-slate-300 bg-[#fbfaf6] p-3">
+                <div className="flex flex-wrap items-center gap-2"><input value={measurement.name} onChange={(event) => updateMeasurement(index, { name: event.target.value, actualValue: undefined, status: 'Untested' })} placeholder="Measurement name" className="h-8 min-w-[180px] flex-1 border border-slate-300 bg-white px-2 text-[10px]" /><select value={measurement.type} onChange={(event) => updateMeasurement(index, { type: event.target.value as ValidationMeasurement['type'], actualValue: undefined, status: 'Untested' })} className="h-8 border border-slate-300 bg-white px-2 text-[10px]">{['Numeric', 'Boolean', 'Text', 'Visual Inspection'].map((type) => <option key={type}>{type}</option>)}</select><label className="inline-flex items-center gap-1 text-[9px] text-slate-600"><input type="checkbox" checked={measurement.required} onChange={(event) => updateMeasurement(index, { required: event.target.checked })} /> Required</label><button type="button" onClick={() => store.updateValidationTest(selectedTest.id, { measurements: selectedTest.measurements.filter((item) => item.id !== measurement.id) })} className="grid h-8 w-8 place-items-center text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button></div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  {measurement.type === 'Numeric' && <><label className="text-[9px] text-slate-500">Expected<input type="number" value={typeof measurement.expectedValue === 'number' ? measurement.expectedValue : ''} onChange={(event) => updateMeasurement(index, { expectedValue: event.target.value ? Number.parseFloat(event.target.value) : undefined })} className={`${inputClass} mt-1`} /></label><label className="text-[9px] text-slate-500">Unit<input value={measurement.unit ?? ''} onChange={(event) => updateMeasurement(index, { unit: event.target.value })} className={`${inputClass} mt-1`} /></label><label className="text-[9px] text-slate-500">Tolerance +<input type="number" value={measurement.tolerancePlus ?? ''} onChange={(event) => updateMeasurement(index, { tolerancePlus: event.target.value ? Number.parseFloat(event.target.value) : undefined })} className={`${inputClass} mt-1`} /></label><label className="text-[9px] text-slate-500">Tolerance -<input type="number" value={measurement.toleranceMinus ?? ''} onChange={(event) => updateMeasurement(index, { toleranceMinus: event.target.value ? Number.parseFloat(event.target.value) : undefined })} className={`${inputClass} mt-1`} /></label></>}
+                  {measurement.type === 'Boolean' && <label className="text-[9px] text-slate-500">Expected<select value={typeof measurement.expectedValue === 'boolean' ? String(measurement.expectedValue) : ''} onChange={(event) => updateMeasurement(index, { expectedValue: event.target.value === '' ? undefined : event.target.value === 'true' })} className={`${inputClass} mt-1`}><option value="">—</option><option value="true">True</option><option value="false">False</option></select></label>}
+                  {measurement.type === 'Text' && <label className="text-[9px] text-slate-500 sm:col-span-2">Expected<input value={typeof measurement.expectedValue === 'string' ? measurement.expectedValue : ''} onChange={(event) => updateMeasurement(index, { expectedValue: event.target.value })} className={`${inputClass} mt-1`} /></label>}
                 </div>
-                {selectedTest.measurements.map((meas, i) => {
-                  const evalStatus = evaluateValidationMeasurement(meas);
-                  return (
-                    <div key={meas.id} style={{ padding: 8, marginBottom: 6, background: '#fafbfc', border: '1px solid #e2e8f0', borderRadius: 6 }}>
-                      <div style={{ display: 'flex', gap: 4, marginBottom: 4 }}>
-                        <input placeholder="Measurement name" value={meas.name} onChange={e => {
-                          const updated = [...selectedTest.measurements];
-                          updated[i] = { ...meas, name: e.target.value };
-                          store.updateValidationTest(selectedTest.id, { measurements: updated });
-                        }} style={{ flex: 1, fontSize: 12, border: '1px solid #e2e8f0', borderRadius: 4, padding: '3px 6px' }} />
-                        <select value={meas.type} onChange={e => {
-                          const updated = [...selectedTest.measurements];
-                          updated[i] = { ...meas, type: e.target.value as ValidationMeasurement['type'] };
-                          store.updateValidationTest(selectedTest.id, { measurements: updated });
-                        }} style={{ fontSize: 11, border: '1px solid #e2e8f0', borderRadius: 4, padding: '2px 4px' }}>
-                          {['Numeric', 'Boolean', 'Text', 'Visual Inspection'].map(t => <option key={t} value={t}>{t}</option>)}
-                        </select>
-                        {statusIcon(evalStatus)}
-                      </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 4 }}>
-                        {meas.type === 'Numeric' && (
-                          <>
-                            <div>
-                              <div style={{ fontSize: 9, color: '#64748b' }}>Expected</div>
-                              <input type="number" value={meas.expectedValue as number ?? ''} onChange={e => {
-                                const updated = [...selectedTest.measurements];
-                                updated[i] = { ...meas, expectedValue: e.target.value ? parseFloat(e.target.value) : undefined };
-                                store.updateValidationTest(selectedTest.id, { measurements: updated });
-                              }} style={measInput} />
-                            </div>
-                            <div>
-                              <div style={{ fontSize: 9, color: '#64748b' }}>Tol +</div>
-                              <input type="number" value={meas.tolerancePlus ?? ''} onChange={e => {
-                                const updated = [...selectedTest.measurements];
-                                updated[i] = { ...meas, tolerancePlus: e.target.value ? parseFloat(e.target.value) : undefined };
-                                store.updateValidationTest(selectedTest.id, { measurements: updated });
-                              }} style={measInput} />
-                            </div>
-                            <div>
-                              <div style={{ fontSize: 9, color: '#64748b' }}>Tol -</div>
-                              <input type="number" value={meas.toleranceMinus ?? ''} onChange={e => {
-                                const updated = [...selectedTest.measurements];
-                                updated[i] = { ...meas, toleranceMinus: e.target.value ? parseFloat(e.target.value) : undefined };
-                                store.updateValidationTest(selectedTest.id, { measurements: updated });
-                              }} style={measInput} />
-                            </div>
-                          </>
-                        )}
-                        {meas.type === 'Boolean' && (
-                          <div>
-                            <div style={{ fontSize: 9, color: '#64748b' }}>Expected</div>
-                            <select value={String(meas.expectedValue ?? '')} onChange={e => {
-                              const updated = [...selectedTest.measurements];
-                              updated[i] = { ...meas, expectedValue: e.target.value === 'true' };
-                              store.updateValidationTest(selectedTest.id, { measurements: updated });
-                            }} style={measInput}>
-                              <option value="">—</option>
-                              <option value="true">True</option>
-                              <option value="false">False</option>
-                            </select>
-                          </div>
-                        )}
-                        {meas.type === 'Text' && (
-                          <div style={{ gridColumn: '1 / -1' }}>
-                            <div style={{ fontSize: 9, color: '#64748b' }}>Expected</div>
-                            <input value={String(meas.expectedValue ?? '')} onChange={e => {
-                              const updated = [...selectedTest.measurements];
-                              updated[i] = { ...meas, expectedValue: e.target.value };
-                              store.updateValidationTest(selectedTest.id, { measurements: updated });
-                            }} style={measInput} />
-                          </div>
-                        )}
-                      </div>
-                      <div style={{ display: 'flex', gap: 4, marginTop: 4, alignItems: 'center' }}>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: 9, color: '#64748b' }}>Actual Value</div>
-                          {meas.type === 'Boolean' ? (
-                            <select value={String(meas.actualValue ?? '')} onChange={e => {
-                              const updated = [...selectedTest.measurements];
-                              updated[i] = { ...meas, actualValue: e.target.value === 'true' };
-                              store.updateValidationTest(selectedTest.id, { measurements: updated });
-                            }} style={measInput}>
-                              <option value="">—</option>
-                              <option value="true">True</option>
-                              <option value="false">False</option>
-                            </select>
-                          ) : (
-                            <input value={meas.actualValue != null ? String(meas.actualValue) : ''} onChange={e => {
-                              const updated = [...selectedTest.measurements];
-                              const val = meas.type === 'Numeric' ? (e.target.value ? parseFloat(e.target.value) : undefined) : e.target.value;
-                              updated[i] = { ...meas, actualValue: val };
-                              store.updateValidationTest(selectedTest.id, { measurements: updated });
-                            }} style={measInput} />
-                          )}
-                        </div>
-                        <div style={{ fontSize: 10, fontWeight: 700, color: statusColor(evalStatus), minWidth: 50, textAlign: 'right' }}>
-                          {evalStatus}
-                        </div>
-                        <label style={{ fontSize: 10, display: 'flex', alignItems: 'center', gap: 2 }}>
-                          <input type="checkbox" checked={meas.required} onChange={e => {
-                            const updated = [...selectedTest.measurements];
-                            updated[i] = { ...meas, required: e.target.checked };
-                            store.updateValidationTest(selectedTest.id, { measurements: updated });
-                          }} />
-                          Req
-                        </label>
-                        <button onClick={() => {
-                          const updated = selectedTest.measurements.filter(m => m.id !== meas.id);
-                          store.updateValidationTest(selectedTest.id, { measurements: updated });
-                        }} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#ef4444' }}><Trash2 size={10} /></button>
-                      </div>
-                    </div>
-                  );
-                })}
               </div>
+            ))}
+            {selectedTest.measurements.length === 0 && <p className="border border-dashed border-slate-300 py-5 text-center text-[10px] text-slate-400">No measurement schema defined.</p>}
+          </div>
+        </section>
 
-              {/* Evidence */}
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13 }}>Evidence ({selectedTest.evidence.length})</div>
-                  <button onClick={handleAddEvidence} style={btnStyle}><Plus size={10} /> Evidence</button>
-                </div>
-                {selectedTest.evidence.map((ev, i) => (
-                  <div key={ev.id} style={{ display: 'flex', gap: 4, padding: '4px 0', borderBottom: '1px solid #f1f5f9', alignItems: 'flex-start' }}>
-                    <select value={ev.type} onChange={e => {
-                      const updated = [...selectedTest.evidence];
-                      updated[i] = { ...ev, type: e.target.value as ValidationEvidence['type'] };
-                      store.updateValidationTest(selectedTest.id, { evidence: updated });
-                    }} style={{ fontSize: 11, border: '1px solid #e2e8f0', borderRadius: 4, padding: '2px 4px' }}>
-                      {['Text', 'URL', 'Measurement', 'Photo Reference', 'File Reference'].map(t =>
-                        <option key={t} value={t}>{t}</option>
-                      )}
-                    </select>
-                    <input placeholder="Value / description" value={ev.value} onChange={e => {
-                      const updated = [...selectedTest.evidence];
-                      updated[i] = { ...ev, value: e.target.value };
-                      store.updateValidationTest(selectedTest.id, { evidence: updated });
-                    }} style={{ flex: 1, fontSize: 11, border: '1px solid #e2e8f0', borderRadius: 4, padding: '3px 6px' }} />
-                    <button onClick={() => {
-                      const updated = selectedTest.evidence.filter(e => e.id !== ev.id);
-                      store.updateValidationTest(selectedTest.id, { evidence: updated });
-                    }} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#ef4444' }}><Trash2 size={10} /></button>
-                  </div>
-                ))}
-              </div>
+        <section className="border-b border-slate-200 py-5" aria-labelledby="validation-reference-title">
+          <div className="flex items-center justify-between gap-3"><div><h2 id="validation-reference-title" className="text-sm font-semibold text-slate-900">Definition references</h2><p className="text-[10px] text-slate-500">Procedure/specification references only. These are editable and are not immutable run evidence.</p></div><button type="button" onClick={addDefinitionReference} className="inline-flex h-8 items-center gap-1 border border-slate-300 px-2 text-[10px] font-semibold"><Plus className="h-3 w-3" /> Reference</button></div>
+          <div className="mt-3 divide-y divide-slate-100 border-y border-slate-200">
+            {selectedTest.evidence.map((reference, index) => <div key={reference.id} className="flex flex-wrap items-center gap-2 px-2 py-2"><select value={reference.type} onChange={(event) => updateReference(index, { type: event.target.value as ValidationEvidence['type'] })} className="h-8 border border-slate-300 bg-white px-2 text-[10px]">{['Text', 'URL', 'Photo Reference', 'File Reference'].map((type) => <option key={type}>{type}</option>)}</select><input value={reference.value} onChange={(event) => updateReference(index, { value: event.target.value, notes: 'Definition/reference metadata only — not validation run evidence.' })} placeholder="Procedure, standard, fixture or reference" className="h-8 min-w-[220px] flex-1 border border-slate-300 bg-white px-2 text-[10px]" /><button type="button" onClick={() => store.updateValidationTest(selectedTest.id, { evidence: selectedTest.evidence.filter((item) => item.id !== reference.id) })} className="grid h-8 w-8 place-items-center text-rose-600 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button></div>)}
+            {selectedTest.evidence.length === 0 && <p className="py-5 text-center text-[10px] text-slate-400">No definition references attached.</p>}
+          </div>
+        </section>
 
-              {/* Pass Criteria */}
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>Pass Criteria</div>
-                <textarea value={selectedTest.passCriteria.join('\n')} onChange={e =>
-                  store.updateValidationTest(selectedTest.id, { passCriteria: e.target.value.split('\n').filter(c => c.trim()) })
-                } placeholder="One criterion per line"
-                  style={{ width: '100%', minHeight: 60, fontSize: 12, border: '1px solid #e2e8f0', borderRadius: 4, padding: '6px 8px', resize: 'vertical' }} />
-              </div>
-            </>
-          ) : (
-            <div style={{ color: '#94a3b8', fontSize: 13, textAlign: 'center', padding: 40 }}>Select a test to view details</div>
-          )}
-        </div>
+        <section className="py-5" aria-labelledby="validation-pass-title"><h2 id="validation-pass-title" className="text-sm font-semibold text-slate-900">Pass criteria</h2><p className="mt-0.5 text-[10px] text-slate-500">Explicit criteria define what a reviewer/run evaluates; they do not mark the test Passed.</p><textarea value={selectedTest.passCriteria.join('\n')} onChange={(event) => store.updateValidationTest(selectedTest.id, { passCriteria: event.target.value.split('\n').map((criterion) => criterion.trim()).filter(Boolean) })} placeholder="One acceptance criterion per line" className={`${textAreaClass} mt-3 min-h-28`} /></section>
       </div>
-    </div>
+    </main>
   );
 };
-
-function statusColor(status: string): string {
-  switch (status) {
-    case 'Passed': case 'Pass': case 'Covered': return '#22c55e';
-    case 'Failed': case 'Fail': return '#ef4444';
-    case 'In Progress': case 'Partially Covered': return '#f59e0b';
-    case 'Needs Review': return '#8b5cf6';
-    default: return '#94a3b8';
-  }
-}
-
-const tabStyle: React.CSSProperties = { background: 'none', border: 'none', padding: '4px 8px', fontSize: 12, cursor: 'pointer', color: '#475569' };
-const btnStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 3, padding: '4px 8px', background: 'none', border: '1px solid #e2e8f0', borderRadius: 4, cursor: 'pointer', color: '#475569', fontSize: 11 };
-const selectSmall: React.CSSProperties = { padding: '2px 6px', border: '1px solid #e2e8f0', borderRadius: 4, fontSize: 11 };
-const thStyle: React.CSSProperties = { padding: '8px 12px', textAlign: 'left', fontWeight: 600, fontSize: 11, color: '#64748b', borderBottom: '2px solid #e2e8f0' };
-const tdStyle: React.CSSProperties = { padding: '8px 12px', borderBottom: '1px solid #f1f5f9', fontSize: 12 };
-const measInput: React.CSSProperties = { width: '100%', padding: '3px 6px', border: '1px solid #e2e8f0', borderRadius: 4, fontSize: 11 };

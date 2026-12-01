@@ -43,29 +43,71 @@ import {
 import { templates } from '../data/templates';
 import {
   generateEditorLayouts,
-  autoPlaceComponents,
-  autoCreateNetsFromPinMap,
-  autoCreatePinMapFromCircuits,
-  autoCreateFirmwareTasksFromHardware,
-  autoCreateTestsFromHardware,
-  autoCreateHandoffChecklist,
-  fixMissingDimensionsWithPlaceholder,
   getInitialFactoryFiles
 } from '../lib/editorLayoutGenerators';
 import { ElectronicComponentDefinition } from '../lib/components/componentLibrary';
 import { runDesignReview } from '../lib/designReview';
 import { generateBlueprintPack as generateBlueprintPackFn } from '../lib/blueprintGenerator';
-import { 
+import {
   migrateProjectSchema,
   normalizeProjectComponent,
-  syncLegacyPlacementFields,
-  syncNestedPcbFields
 } from '../lib/projectMigrations';
+import {
+  applyCanonicalPcbPlacement,
+  stripLegacyPcbPlacementPatch,
+  type PcbPlacementPatch,
+} from '../lib/pcb/pcbPlacementAuthority';
+import {
+  projectPatchFromRequirementsReconciliationPlan,
+  type RequirementsReconciliationApplyPlan,
+} from '../lib/product/legacyRequirementsReconciliationApply';
+import {
+  fingerprintLegacyRequirementsReconciliation,
+  previewLegacyRequirementsReconciliation,
+} from '../lib/product/legacyRequirementsReconciliation';
+import {
+  projectPatchFromLegacyRequirementsApplyPlan,
+  type LegacyRequirementsAdoptionApplyPlan,
+} from '../lib/product/legacyRequirementsAdoptionApply';
+import {
+  projectPatchFromLegacyArchitectureApplyPlan,
+  type LegacyArchitectureAdoptionApplyPlan,
+} from '../lib/product/legacyArchitectureAdoptionApply';
+import {
+  projectPatchFromArchitectureReconciliationPlan,
+  type ArchitectureReconciliationApplyPlan,
+} from '../lib/product/legacyArchitectureReconciliationApply';
+import {
+  fingerprintLegacyArchitectureReconciliation,
+  previewLegacyArchitectureReconciliation,
+} from '../lib/product/legacyArchitectureReconciliation';
+import {
+  projectPatchFromLegacyValidationApplyPlan,
+  type LegacyValidationAdoptionApplyPlan,
+} from '../lib/validation/legacyValidationAdoptionApply';
+import {
+  projectPatchFromValidationReconciliationPlan,
+  type ValidationReconciliationApplyPlan,
+} from '../lib/validation/legacyValidationReconciliationApply';
+import {
+  fingerprintLegacyValidationReconciliation,
+  previewLegacyValidationReconciliation,
+} from '../lib/validation/legacyValidationReconciliation';
 import {
   serializeProject,
   deserializeProject,
   validateProjectIntegrity
 } from '../lib/projectSerialization';
+import {
+  createProjectRepository,
+  migrateLegacyLocalStorageProjects,
+  type ProjectRepository,
+} from '../lib/repository/projectRepository';
+import {
+  markRepositoryFailure,
+  markRepositorySaved,
+  markRepositorySaving,
+} from './storageHealthStore';
 
 export function normalizeNetName(name: string): string {
   const trimmed = name.trim();
@@ -108,7 +150,6 @@ interface ProjectState extends Project {
   addBOMItem: (item: Omit<BOMItem, 'id'>) => void;
   updateBOMItem: (id: string, data: Partial<BOMItem>) => void;
   deleteBOMItem: (id: string) => void;
-  generateBOMFromMVP: () => void;
 
   // Testing management
   addTestStage: (stage: Omit<TestStage, 'id'> & { id?: string }) => string;
@@ -116,26 +157,22 @@ interface ProjectState extends Project {
   deleteTestStage: (id: string) => void;
   duplicateTestStage: (id: string) => void;
   reorderTestStages: (stages: TestStage[]) => void;
-  generateTestsFromMVP: () => void;
 
   // Power budget management
   addPowerItem: (item: Omit<PowerBudgetItem, 'id'>) => void;
   updatePowerItem: (id: string, data: Partial<PowerBudgetItem>) => void;
   deletePowerItem: (id: string) => void;
   setBatteryCapacity: (mah: number) => void;
-  generatePowerFromBlueprint: () => void;
 
   // Pin map management
   addPinItem: (item: Omit<PinMapItem, 'id'>) => void;
   updatePinItem: (id: string, data: Partial<PinMapItem>) => void;
   deletePinItem: (id: string) => void;
-  generatePinMapFromBlueprint: () => void;
 
   // Firmware task management
   addFirmwareTask: (task: Omit<FirmwareTask, 'id'>) => void;
   updateFirmwareTask: (id: string, data: Partial<FirmwareTask>) => void;
   deleteFirmwareTask: (id: string) => void;
-  generateFirmwareTasksFromBlueprint: () => void;
 
   // Board Studio management
   addBoard: (item: Partial<Omit<BoardItem, 'id'>> & { name: string }) => BoardItem;
@@ -148,7 +185,7 @@ interface ProjectState extends Project {
 
   addBoardComponent: (item: Partial<Omit<BoardComponent, 'id'>> & { id?: string }) => void;
   updateBoardComponent: (id: string, data: Partial<BoardComponent>) => void;
-  updatePCBPlacement: (componentId: string, placement: Partial<BoardComponent>) => void;
+  updatePCBPlacement: (componentId: string, placement: PcbPlacementPatch & { boardId?: string }) => void;
   deleteBoardComponent: (id: string) => void;
 
   addNet: (item: Partial<Omit<NetItem, 'id'>> & { netName: string }) => void;
@@ -163,13 +200,6 @@ interface ProjectState extends Project {
   updateChecklistItem: (id: string, data: Partial<ManufacturingChecklistItem>) => void;
   deleteChecklistItem: (id: string) => void;
 
-  generateBoardPlanFromProduct: () => void;
-  generateCircuitsFromBlueprint: () => void;
-  generateBoardComponentsFromBOM: () => void;
-  generateNetsFromPinMap: () => void;
-  generatePCBConstraintsFromBoard: () => void;
-  generateManufacturingChecklist: () => void;
-  generateFullProductPlan: () => { success: boolean; summary: string };
 
   // Project Actions
   saveActiveProject: () => void;
@@ -178,7 +208,8 @@ interface ProjectState extends Project {
   deleteProject: (id: string) => void;
   loadProjectFromTemplate: (templateId: string) => void;
   resetProject: () => void;
-  loadProjectFromLocalStorage: () => void;
+  hydrateProjectRepository: () => Promise<void>;
+  flushProjectRepository: () => Promise<void>;
 
   // Editor & Factory Handoff Actions
   updateEditorObjectPosition: (mode: EditorMode, id: string, x: number, y: number) => void;
@@ -193,14 +224,6 @@ interface ProjectState extends Project {
   deleteEditorConnection: (id: string) => void;
   generateEditorLayouts: () => void;
   resetEditorLayout: (mode: EditorMode) => void;
-  autoPlaceComponents: () => void;
-  autoCreateNetsFromPinMap: () => void;
-  autoCreatePinMapFromCircuits: () => void;
-  autoCreateFirmwareTasksFromHardware: () => void;
-  autoCreateTestsFromHardware: () => void;
-  autoCreateHandoffChecklist: () => void;
-  fixMissingDimensionsWithPlaceholder: () => void;
-  addRequiredFactoryFileChecklist: () => void;
   updateFactoryFileStatus: (fileKey: string, status?: FactoryFileStatus['status'], notes?: string, source?: FactoryFileStatus['source'], fileName?: string) => void;
   setFactoryPackageStatus: (status: 'Draft' | 'Generated' | 'Needs Review' | 'Verified' | 'Blocked') => void;
   setFactoryReviewCheck: (key: string, checked: boolean) => void;
@@ -286,6 +309,12 @@ interface ProjectState extends Project {
   addRequirement: (req: Omit<ProductRequirement, 'id'>) => void;
   updateRequirement: (id: string, data: Partial<ProductRequirement>) => void;
   deleteRequirement: (id: string) => void;
+  applyLegacyRequirementsAdoptionPlan: (
+    plan: LegacyRequirementsAdoptionApplyPlan,
+  ) => { success: boolean; reason?: string };
+  applyLegacyRequirementsReconciliationPlan: (
+    plan: RequirementsReconciliationApplyPlan,
+  ) => Promise<{ success: boolean; reason?: string }>;
 
   addArchitectureNode: (node: Omit<ProductArchitectureNode, 'id'>) => void;
   updateArchitectureNode: (id: string, data: Partial<ProductArchitectureNode>) => void;
@@ -294,6 +323,12 @@ interface ProjectState extends Project {
   addArchitectureConnection: (conn: Omit<ProductArchitectureConnection, 'id'>) => void;
   updateArchitectureConnection: (id: string, data: Partial<ProductArchitectureConnection>) => void;
   deleteArchitectureConnection: (id: string) => void;
+  applyLegacyArchitectureAdoptionPlan: (
+    plan: LegacyArchitectureAdoptionApplyPlan,
+  ) => { success: boolean; reason?: string };
+  applyLegacyArchitectureReconciliationPlan: (
+    plan: ArchitectureReconciliationApplyPlan,
+  ) => Promise<{ success: boolean; reason?: string }>;
 
   addMechanicalObject: (obj: Omit<MechanicalObject, 'id'> & { id?: string }) => void;
   updateMechanicalObject: (id: string, data: Partial<MechanicalObject>) => void;
@@ -318,6 +353,12 @@ interface ProjectState extends Project {
   addValidationTest: (test: Omit<ValidationTest, 'id'>) => void;
   updateValidationTest: (id: string, data: Partial<ValidationTest>) => void;
   deleteValidationTest: (id: string) => void;
+  applyLegacyValidationAdoptionPlan: (
+    plan: LegacyValidationAdoptionApplyPlan,
+  ) => { success: boolean; reason?: string };
+  applyLegacyValidationReconciliationPlan: (
+    plan: ValidationReconciliationApplyPlan,
+  ) => Promise<{ success: boolean; reason?: string }>;
 
   // Command History System
   activeTransaction?: { type: string; description: string; beforeSnapshot: Partial<Project> } | null;
@@ -332,168 +373,66 @@ interface ProjectState extends Project {
   futureCommands: { type: string; description: string; snapshot: string }[];
 }
 
-const PROJECTS_KEY = 'hardware_studio_projects_v1';
-const ACTIVE_ID_KEY = 'hardware_studio_active_project_id_v1';
-const OLD_KEY = 'hardware_studio_legacy_project';
+const projectRepository: ProjectRepository = createProjectRepository();
+let repositoryWriteQueue: Promise<void> = Promise.resolve();
 
-const inMemoryProjectsStore: Record<string, Project> = {};
-let inMemoryActiveId: string = 'the-ring';
+function createDefaultProject(): Project {
+  const template = templates.find((candidate) => candidate.id === 'the-ring')?.project;
+  const fallback = template
+    ? JSON.parse(JSON.stringify(template)) as Project
+    : {
+        id: 'empty-project',
+        projectName: 'New Hardware Project',
+        description: '',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        version: '1.0',
+        activeView: 'dashboard',
+        nodes: [],
+        edges: [],
+        bom: [],
+        testing: [],
+        powerBudget: [],
+        pinMap: [],
+        firmwareTasks: [],
+      } as Project;
 
-// Helpers to load/save list of projects from local storage
-const getSavedProjects = (): Record<string, Project> => {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      const savedStr = window.localStorage.getItem(PROJECTS_KEY);
-      if (savedStr) {
-        const parsed = JSON.parse(savedStr);
-        Object.assign(inMemoryProjectsStore, parsed);
-        return parsed;
-      }
-      
-      // Check old single-project localStorage key for backwards compatibility
-      const oldStr = window.localStorage.getItem(OLD_KEY);
-      if (oldStr) {
-        const oldObj = JSON.parse(oldStr);
-        const ringTpl = templates.find(t => t.id === 'the-ring')?.project;
-        const converted: Project = {
-          id: 'project_default',
-          projectName: oldObj.projectName || 'The Ring',
-          description: 'Imported from your previous workspace session.',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          templateName: 'The Ring',
-          version: '1.0',
-          activeView: oldObj.activeView || 'master',
-          nodes: oldObj.nodes || ringTpl?.nodes || [],
-          edges: oldObj.edges || ringTpl?.edges || [],
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          bom: (oldObj.bom || []).map((b: any) => ({
-            id: b.id || `bom_${Math.random()}`,
-            blockName: b.blockName || '',
-            candidateComponent: b.candidateComponent || '',
-            partNumber: b.partNumber || '',
-            stage: b.stage || 'Prototype',
-            quantity: typeof b.quantity === 'number' ? b.quantity : 1,
-            voltage: b.voltage || '',
-            currentEstimate: b.currentEstimate || '',
-            interface: b.interface || '',
-            packageSize: b.packageSize || '',
-            dimensions: b.dimensions || '',
-            costEstimate: b.costEstimate || '0.00',
-            supplier: b.supplier || '',
-            supplierUrl: b.supplierUrl || '',
-            datasheetUrl: b.datasheetUrl || '',
-            status: b.status || 'Not Started',
-            risk: b.risk || '',
-            alternative: b.alternative || '',
-            notes: b.notes || ''
-          })),
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          testing: (oldObj.testing || []).map((t: any) => ({
-            id: t.id || `stage_${Math.random()}`,
-            name: t.name || '',
-            goal: t.goal || '',
-            partsNeeded: t.partsNeeded || '',
-            steps: t.steps || '',
-            passCriteria: t.passCriteria || '',
-            risks: t.risks || '',
-            status: t.status || 'Not Started',
-            notes: t.notes || '',
-            category: t.category || 'General',
-            linkedBlocks: t.linkedBlocks || [],
-            resultNotes: t.resultNotes || '',
-            evidenceLink: t.evidenceLink || '',
-            order: t.order || 0
-          })),
-          powerBudget: ringTpl?.powerBudget || [],
-          pinMap: ringTpl?.pinMap || [],
-          firmwareTasks: ringTpl?.firmwareTasks || [],
-          batteryCapacityMah: oldObj.batteryCapacityMah || 18
-        };
-        
-        const newProjects = { 'project_default': converted };
-        inMemoryProjectsStore['project_default'] = converted;
-        window.localStorage.setItem(PROJECTS_KEY, JSON.stringify(newProjects));
-        window.localStorage.setItem(ACTIVE_ID_KEY, 'project_default');
-        // Clean up old key to avoid repeated migration
-        window.localStorage.removeItem(OLD_KEY);
-        return newProjects;
-      }
+  const initial = migrateProjectSchema(fallback);
+  const { layouts, connections } = generateEditorLayouts(initial);
+  initial.editorLayouts = layouts;
+  initial.editorConnections = connections;
+  initial.factoryFiles = getInitialFactoryFiles(initial);
+  return initial;
+}
 
-      // Default to 'The Ring' template if nothing exists
-      const ringTemplate = templates.find(t => t.id === 'the-ring')?.project;
-      if (ringTemplate) {
-        const initial = JSON.parse(JSON.stringify(ringTemplate)) as Project;
-        
-        // Pre-generate CAD layout coordinates and initial manufacturing status checks
-        const { layouts, connections } = generateEditorLayouts(initial);
-        initial.editorLayouts = layouts;
-        initial.editorConnections = connections;
-        initial.factoryFiles = getInitialFactoryFiles(initial);
-
-        const initialProjects = { [initial.id]: initial };
-        inMemoryProjectsStore[initial.id] = initial;
-        window.localStorage.setItem(PROJECTS_KEY, JSON.stringify(initialProjects));
-        window.localStorage.setItem(ACTIVE_ID_KEY, initial.id);
-        return initialProjects;
-      }
-    } catch (e) {
-      console.error("Failed to load projects from storage:", e);
-    }
-  }
-  return inMemoryProjectsStore;
+const initialCachedProject = createDefaultProject();
+const inMemoryProjectsStore: Record<string, Project> = {
+  [initialCachedProject.id]: initialCachedProject,
 };
+let inMemoryActiveId = initialCachedProject.id;
 
-const getActiveId = (): string => {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage.getItem(ACTIVE_ID_KEY) || inMemoryActiveId;
-  }
-  return inMemoryActiveId;
-};
+function replaceProjectCache(projects: readonly Project[], activeProjectId: string): void {
+  for (const key of Object.keys(inMemoryProjectsStore)) delete inMemoryProjectsStore[key];
+  for (const project of projects) inMemoryProjectsStore[project.id] = project;
+  inMemoryActiveId = activeProjectId;
+}
 
-const saveProjectsToStorage = (projects: Record<string, Project>, activeId: string) => {
-  Object.assign(inMemoryProjectsStore, projects);
-  inMemoryActiveId = activeId;
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      window.localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects));
-      window.localStorage.setItem(ACTIVE_ID_KEY, activeId);
-    } catch (e) {
-      console.error("Failed to save projects to storage:", e);
-    }
-  }
-};
+function queueRepositoryWrite(operation: () => Promise<void>, savedAt?: string): void {
+  markRepositorySaving();
+  repositoryWriteQueue = repositoryWriteQueue
+    .catch(() => undefined)
+    .then(operation)
+    .then(() => {
+      markRepositorySaved(savedAt);
+    })
+    .catch((error) => {
+      markRepositoryFailure(error);
+    });
+}
 
-// Initial template load
-const getInitialActiveProject = (): Project => {
-  const allProjects = getSavedProjects();
-  const activeId = getActiveId();
-  if (allProjects[activeId]) {
-    return migrateProjectSchema(allProjects[activeId]);
-  }
-  const firstId = Object.keys(allProjects)[0];
-  if (firstId && allProjects[firstId]) {
-    return migrateProjectSchema(allProjects[firstId]);
-  }
-  // Ultimate fallback
-  const ringTemplate = templates.find(t => t.id === 'the-ring')?.project;
-  return migrateProjectSchema(JSON.parse(JSON.stringify(ringTemplate || {
-    id: "empty-project",
-    projectName: "New Hardware Project",
-    description: "",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    version: "1.0",
-    activeView: "master",
-    nodes: [],
-    edges: [],
-    bom: [],
-    testing: [],
-    powerBudget: [],
-    pinMap: [],
-    firmwareTasks: []
-  })));
-};
+function getInitialActiveProject(): Project {
+  return initialCachedProject;
+}
 
 export const useProjectStore = create<ProjectState>((set, get) => {
   const initialProject = getInitialActiveProject();
@@ -507,6 +446,27 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       templateName: p.templateName
     })).sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   };
+
+  const resolveTargetBoard = (state: Pick<ProjectState, 'boards' | 'activeBoardId'>): BoardItem | undefined => {
+    const boards = state.boards || [];
+    if (state.activeBoardId) {
+      return boards.find(board => board.id === state.activeBoardId);
+    }
+    return boards.length === 1 ? boards[0] : undefined;
+  };
+
+  const withUnplacedPcb = (
+    component: BoardComponent,
+    side: 'Top' | 'Bottom' = 'Top',
+  ): BoardComponent => applyCanonicalPcbPlacement(component, {
+    placed: false,
+    xMm: undefined,
+    yMm: undefined,
+    rotationDeg: 0,
+    side,
+    locked: false,
+    placementStatus: 'Unplaced',
+  });
 
   const getCleanProjectData = (state: ProjectState): Project => {
     return {
@@ -560,10 +520,12 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       customComponentLibrary: state.customComponentLibrary || [],
       blueprintPack: state.blueprintPack || undefined,
       blueprintPackStatus: state.blueprintPackStatus || 'Stale',
-      activeBoardId: state.activeBoardId || 'board-main',
+      activeBoardId: state.activeBoardId || '',
       requirements: state.requirements || [],
+      requirementsReconciliationSuppressions: state.requirementsReconciliationSuppressions || [],
       architectureNodes: state.architectureNodes || [],
       architectureConnections: state.architectureConnections || [],
+      architectureReconciliationSuppressions: state.architectureReconciliationSuppressions || [],
       mechanicalObjects: state.mechanicalObjects || [],
       mechanicalDimensions: state.mechanicalDimensions || [],
       mechanicalBodies: state.mechanicalBodies || [],
@@ -575,12 +537,13 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       firmwareBuildRecords: state.firmwareBuildRecords || [],
       validationTests: state.validationTests || [],
       validationRuns: state.validationRuns || [],
+      validationReconciliationSuppressions: state.validationReconciliationSuppressions || [],
       revisions: state.revisions || [],
       branches: state.branches || [],
       releaseCandidates: state.releaseCandidates || [],
       releases: state.releases || [],
       activeBranch: state.activeBranch || 'main',
-mcpProposals: state.mcpProposals || [],
+      mcpProposals: state.mcpProposals || [],
       mcpAuditRecords: state.mcpAuditRecords || []
     };
   };
@@ -591,15 +554,19 @@ mcpProposals: state.mcpProposals || [],
     }
     const updatedState = { ...get(), ...changes };
     const cleanProject = getCleanProjectData(updatedState as ProjectState);
-    const saved = getSavedProjects();
-    saved[cleanProject.id] = cleanProject;
-    saveProjectsToStorage(saved, cleanProject.id);
-    
+    inMemoryProjectsStore[cleanProject.id] = cleanProject;
+    inMemoryActiveId = cleanProject.id;
+
     set({
       ...updatedState,
       updatedAt: cleanProject.updatedAt,
-      projectsList: syncProjectsList(saved)
+      projectsList: syncProjectsList(inMemoryProjectsStore)
     });
+
+    queueRepositoryWrite(async () => {
+      await projectRepository.saveProject(cleanProject);
+      await projectRepository.setActiveProjectId(cleanProject.id);
+    }, cleanProject.updatedAt);
   };
 
   return {
@@ -637,16 +604,20 @@ mcpProposals: state.mcpProposals || [],
     customComponentLibrary: initialProject.customComponentLibrary || [],
     blueprintPack: initialProject.blueprintPack || undefined,
     blueprintPackStatus: initialProject.blueprintPackStatus || 'Stale',
-    activeBoardId: initialProject.activeBoardId || 'board-main',
+    activeBoardId: initialProject.activeBoardId || '',
 
     requirements: initialProject.requirements || [],
+    requirementsReconciliationSuppressions: initialProject.requirementsReconciliationSuppressions || [],
     architectureNodes: initialProject.architectureNodes || [],
+    architectureConnections: initialProject.architectureConnections || [],
+    architectureReconciliationSuppressions: initialProject.architectureReconciliationSuppressions || [],
     mechanicalObjects: initialProject.mechanicalObjects || [],
     firmwareModules: initialProject.firmwareModules || [],
     firmwareSourceFiles: initialProject.firmwareSourceFiles || [],
     firmwareBuildRecords: initialProject.firmwareBuildRecords || [],
     validationTests: initialProject.validationTests || [],
     validationRuns: initialProject.validationRuns || [],
+    validationReconciliationSuppressions: initialProject.validationReconciliationSuppressions || [],
     revisions: initialProject.revisions || [],
     branches: initialProject.branches || [],
     releaseCandidates: initialProject.releaseCandidates || [],
@@ -684,6 +655,7 @@ mcpProposals: state.mcpProposals || [],
     },
 
     setActiveBoard: (boardId) => {
+      if (boardId && !(get().boards || []).some(board => board.id === boardId)) return;
       persistChange({ activeBoardId: boardId });
     },
 
@@ -845,44 +817,6 @@ mcpProposals: state.mcpProposals || [],
       persistChange({ bom });
     },
 
-    generateBOMFromMVP: () => {
-      const mvpNodes = get().nodes.filter(n => n.type === 'blockNode' && n.data?.status === 'MVP');
-      const bom = [...get().bom];
-      
-      mvpNodes.forEach(node => {
-        const compName = node.data.candidateComponents || "";
-        if (!compName) return;
-
-        // Avoid duplicate by blockName
-        const exists = bom.some(item => item.blockName.toLowerCase() === node.data.name.toLowerCase());
-        if (!exists) {
-          bom.push({
-            id: `bom_${Math.random()}_${Date.now()}`,
-            blockName: node.data.name,
-            candidateComponent: compName,
-            partNumber: "",
-            stage: "Prototype",
-            quantity: 1,
-            voltage: "",
-            currentEstimate: "",
-            interface: "",
-            packageSize: "",
-            dimensions: "",
-            costEstimate: "0.00",
-            supplier: "",
-            supplierUrl: node.data.supplierUrl || "",
-            datasheetUrl: node.data.datasheetUrl || "",
-            status: "Not Started",
-            risk: node.data.risks || "",
-            alternative: "",
-            notes: node.data.notes || ""
-          });
-        }
-      });
-      
-      persistChange({ bom });
-    },
-
     // Testing Management
     addTestStage: (stage) => {
       const id = stage.id || `stage_${Date.now()}`;
@@ -928,77 +862,6 @@ mcpProposals: state.mcpProposals || [],
       persistChange({ testing });
     },
 
-    generateTestsFromMVP: () => {
-      const mvpNodes = get().nodes.filter(n => n.type === 'blockNode' && n.data?.status === 'MVP');
-      const testing = [...get().testing];
-
-      mvpNodes.forEach(node => {
-        const nameLower = node.data.name.toLowerCase();
-        let testName = "";
-        let testGoal = "";
-        let testSteps = "";
-        let passCriteria = "";
-        let testCat = "General";
-
-        if (nameLower.includes("button") || nameLower.includes("touch")) {
-          testName = `${node.data.name} Debounce Test`;
-          testGoal = "Ensure hardware clicks register exactly once in firmware.";
-          testSteps = "1. Connect logic analyzer to input pin.\n2. Click button 50 times at variable speeds.\n3. Verify no noise spikes register.";
-          passCriteria = "Zero false triggers, max bounce duration < 10ms.";
-          testCat = "Interaction";
-        } else if (nameLower.includes("haptic") || nameLower.includes("vibrat")) {
-          testName = `${node.data.name} Pulse Validation`;
-          testGoal = "Check vibration pattern strength and pulse latency.";
-          testSteps = "1. Trigger vibration patterns over BLE.\n2. Verify duty cycle transitions.\n3. Measure mechanical chassis buzz.";
-          passCriteria = " Buzz is distinct and latency is under 15ms.";
-          testCat = "Interaction";
-        } else if (nameLower.includes("mcu") || nameLower.includes("controller")) {
-          testName = `${node.data.name} Standby Current Test`;
-          testGoal = "Measure power draw in MCU low power deep sleep.";
-          testSteps = "1. Connect power profiler to VDD line.\n2. Trigger deep sleep via debug serial.\n3. Measure average current draw.";
-          passCriteria = "Average deep sleep current is below 15uA.";
-          testCat = "Power";
-        } else if (nameLower.includes("battery") || nameLower.includes("power")) {
-          testName = `${node.data.name} Load Discharge Test`;
-          testGoal = "Map battery discharge cycle under continuous operations.";
-          testSteps = "1. Power device with active BLE beacon.\n2. Log battery voltage decline.\n3. Check shutdown cut-off threshold.";
-          passCriteria = "Device functions for expected runtime hours, clean cutoff at 3.0V.";
-          testCat = "Power";
-        } else if (nameLower.includes("casing") || nameLower.includes("shell") || nameLower.includes("mechanical")) {
-          testName = `${node.data.name} Drop Survivability`;
-          testGoal = "Check mechanical casing integrity and structural bonds.";
-          testSteps = "1. Drop casing from 1.5m onto concrete.\n2. Repeat 10 times at multiple angles.\n3. Verify zero splits or circuit releases.";
-          passCriteria = "Casing remains fully locked, zero fractures.";
-          testCat = "Mechanical";
-        }
-
-        if (testName) {
-          // Avoid duplicate by name
-          const exists = testing.some(t => t.name.toLowerCase() === testName.toLowerCase());
-          if (!exists) {
-            testing.push({
-              id: `stage_gen_${Math.random()}_${Date.now()}`,
-              name: testName,
-              goal: testGoal,
-              partsNeeded: "Prototype Unit, Test Instruments",
-              steps: testSteps,
-              passCriteria,
-              risks: node.data.risks || "",
-              status: "Not Started",
-              notes: node.data.notes || "",
-              category: testCat,
-              linkedBlocks: [node.id],
-              resultNotes: "",
-              evidenceLink: "",
-              order: testing.length
-            });
-          }
-        }
-      });
-
-      persistChange({ testing });
-    },
-
     // Power Budget Management
     addPowerItem: (item) => {
       const id = `pwr_${Date.now()}`;
@@ -1021,50 +884,6 @@ mcpProposals: state.mcpProposals || [],
       persistChange({ batteryCapacityMah });
     },
 
-    generatePowerFromBlueprint: () => {
-      const activeNodes = get().nodes.filter(n => n.type === 'blockNode' && (n.data?.category === 'Electronics' || n.data?.category === 'Power' || n.data?.category === 'Interaction'));
-      const powerBudget = [...get().powerBudget];
-
-      activeNodes.forEach(node => {
-        const nameLower = node.data.name.toLowerCase();
-        const volt = "3.3";
-        let activeI = 1.0;
-        let sleepI = 5.0;
-
-        if (nameLower.includes("mcu") || nameLower.includes("controller")) {
-          activeI = 15.0;
-          sleepI = 15.0;
-        } else if (nameLower.includes("haptic") || nameLower.includes("vibrat")) {
-          activeI = 80.0;
-          sleepI = 0.0;
-        } else if (nameLower.includes("led")) {
-          activeI = 5.0;
-          sleepI = 0.0;
-        } else if (nameLower.includes("sensor") || nameLower.includes("imu")) {
-          activeI = 2.0;
-          sleepI = 2.0;
-        } else if (nameLower.includes("battery") || nameLower.includes("ldo") || nameLower.includes("casing") || nameLower.includes("window")) {
-          return; // Skip passive nodes
-        }
-
-        const exists = powerBudget.some(p => p.blockName.toLowerCase() === node.data.name.toLowerCase());
-        if (!exists) {
-          powerBudget.push({
-            id: `pwr_gen_${Math.random()}_${Date.now()}`,
-            blockName: node.data.name,
-            voltage: volt,
-            activeCurrentMa: activeI,
-            sleepCurrentUa: sleepI,
-            dutyCyclePercent: 1.0,
-            quantity: 1,
-            notes: node.data.purpose || "Generated from blueprint block."
-          });
-        }
-      });
-
-      persistChange({ powerBudget });
-    },
-
     // Pin Map Management
     addPinItem: (item) => {
       const id = `pin_${Date.now()}`;
@@ -1080,58 +899,6 @@ mcpProposals: state.mcpProposals || [],
 
     deletePinItem: (id) => {
       const pinMap = get().pinMap.filter(p => p.id !== id);
-      persistChange({ pinMap });
-    },
-
-    generatePinMapFromBlueprint: () => {
-      const activeNodes = get().nodes.filter(n => n.type === 'blockNode');
-      const pinMap = [...get().pinMap];
-
-      activeNodes.forEach(node => {
-        const nameLower = node.data.name.toLowerCase();
-        let sig = "";
-        let dir: 'Input' | 'Output' | 'Bidirectional' | 'Power' | 'Ground' = 'Input';
-        let prot: 'GPIO' | 'I2C' | 'SPI' | 'UART' | 'PWM' | 'ADC' | 'Touch' | 'Power' | 'Ground' = 'GPIO';
-
-        if (nameLower.includes("touch") || nameLower.includes("button")) {
-          sig = `${node.data.name.replace(/\s+/g, '_').toUpperCase()}_SIG`;
-          dir = 'Input';
-          prot = nameLower.includes("touch") ? 'Touch' : 'GPIO';
-        } else if (nameLower.includes("haptic") || nameLower.includes("vibrat")) {
-          sig = `HAPTIC_PWM`;
-          dir = 'Output';
-          prot = 'PWM';
-        } else if (nameLower.includes("led")) {
-          sig = `LED_GPIO`;
-          dir = 'Output';
-          prot = 'GPIO';
-        } else if (nameLower.includes("imu") || nameLower.includes("sensor")) {
-          sig = `SENSOR_SCL_SDA`;
-          dir = 'Bidirectional';
-          prot = 'I2C';
-        } else if (nameLower.includes("uart") || nameLower.includes("debug")) {
-          sig = `UART_TX_RX`;
-          dir = 'Bidirectional';
-          prot = 'UART';
-        } else {
-          return; // Skip if it doesn't clearly match active signals
-        }
-
-        const exists = pinMap.some(p => p.connectedBlock.toLowerCase() === node.data.name.toLowerCase());
-        if (!exists) {
-          pinMap.push({
-            id: `pin_gen_${Math.random()}_${Date.now()}`,
-            signalName: sig,
-            connectedBlock: node.data.name,
-            mcuPin: "",
-            direction: dir,
-            protocol: prot,
-            voltage: "3.3V",
-            notes: node.data.purpose || "Generated from blueprint."
-          });
-        }
-      });
-
       persistChange({ pinMap });
     },
 
@@ -1153,59 +920,16 @@ mcpProposals: state.mcpProposals || [],
       persistChange({ firmwareTasks });
     },
 
-    generateFirmwareTasksFromBlueprint: () => {
-      const activeNodes = get().nodes.filter(n => n.type === 'blockNode' && (n.data?.category === 'Firmware' || n.data?.category === 'Electronics' || n.data?.category === 'Interaction'));
-      const firmwareTasks = [...get().firmwareTasks];
-
-      activeNodes.forEach(node => {
-        const nameLower = node.data.name.toLowerCase();
-        let tName = "";
-        let tType: 'State' | 'Driver' | 'BLE' | 'Power' | 'Safety' | 'Test' | 'Integration' = 'Driver';
-        const desc = node.data.description || "";
-        const ac = node.data.requirements || "Verified compiler load.";
-
-        if (nameLower.includes("state") || nameLower.includes("loop")) {
-          tName = `${node.data.name} Logic Loop`;
-          tType = 'State';
-        } else if (nameLower.includes("ble") || nameLower.includes("wireless") || nameLower.includes("advertising")) {
-          tName = `${node.data.name} Radio Driver`;
-          tType = 'BLE';
-        } else if (nameLower.includes("power") || nameLower.includes("sleep")) {
-          tName = `${node.data.name} Power Rule`;
-          tType = 'Power';
-        } else if (nameLower.includes("button") || nameLower.includes("touch") || nameLower.includes("haptic") || nameLower.includes("led") || nameLower.includes("sensor")) {
-          tName = `${node.data.name} Driver Interface`;
-          tType = 'Driver';
-        } else {
-          return;
-        }
-
-        const exists = firmwareTasks.some(f => f.name.toLowerCase() === tName.toLowerCase());
-        if (!exists) {
-          firmwareTasks.push({
-            id: `fw_task_gen_${Math.random()}_${Date.now()}`,
-            name: tName,
-            type: tType,
-            linkedBlock: node.id,
-            priority: "MVP",
-            status: "Not Started",
-            description: desc,
-            acceptanceCriteria: ac,
-            notes: node.data.notes || ""
-          });
-        }
-      });
-
-      persistChange({ firmwareTasks });
-    },
-
     // Project Actions
     saveActiveProject: () => {
       const cleanProject = getCleanProjectData(get());
-      const saved = getSavedProjects();
-      saved[cleanProject.id] = cleanProject;
-      saveProjectsToStorage(saved, cleanProject.id);
-      set({ projectsList: syncProjectsList(saved) });
+      inMemoryProjectsStore[cleanProject.id] = cleanProject;
+      inMemoryActiveId = cleanProject.id;
+      set({ projectsList: syncProjectsList(inMemoryProjectsStore) });
+      queueRepositoryWrite(async () => {
+        await projectRepository.saveProject(cleanProject);
+        await projectRepository.setActiveProjectId(cleanProject.id);
+      }, cleanProject.updatedAt);
     },
 
     saveProjectAsCopy: (newName) => {
@@ -1220,51 +944,49 @@ mcpProposals: state.mcpProposals || [],
         updatedAt: new Date().toISOString()
       };
 
-      const saved = getSavedProjects();
-      saved[newId] = copied;
-      saveProjectsToStorage(saved, newId);
-      
+      inMemoryProjectsStore[newId] = copied;
+      inMemoryActiveId = newId;
+
       set({
         ...copied,
         selectedNodeId: null,
-        projectsList: syncProjectsList(saved)
+        projectsList: syncProjectsList(inMemoryProjectsStore)
       });
+      queueRepositoryWrite(async () => {
+        await projectRepository.saveProject(copied);
+        await projectRepository.setActiveProjectId(newId);
+      }, copied.updatedAt);
     },
 
     loadProject: (id) => {
-      const saved = getSavedProjects();
-      const rawProj = saved[id];
+      const rawProj = inMemoryProjectsStore[id];
       if (rawProj) {
         const proj = migrateProjectSchema(rawProj);
+        inMemoryActiveId = id;
         set({
           ...proj,
+          activeBoardId: proj.activeBoardId || '',
           selectedNodeId: null,
-          projectsList: syncProjectsList(saved)
+          projectsList: syncProjectsList(inMemoryProjectsStore)
         });
-        saveProjectsToStorage(saved, id);
+        queueRepositoryWrite(() => projectRepository.setActiveProjectId(id), proj.updatedAt);
       }
     },
 
     deleteProject: (id) => {
-      const saved = getSavedProjects();
-      
-      // Don't delete if it is the only project
-      if (Object.keys(saved).length <= 1) {
-        return;
-      }
+      if (Object.keys(inMemoryProjectsStore).length <= 1) return;
 
-      delete saved[id];
-      
-      // If deleted active project, switch to the first remaining one
-      const activeId = getActiveId();
-      let nextActiveId = activeId;
-      if (activeId === id) {
-        nextActiveId = Object.keys(saved)[0];
-      }
+      delete inMemoryProjectsStore[id];
+      const nextActiveId = inMemoryActiveId === id
+        ? Object.keys(inMemoryProjectsStore)[0]
+        : inMemoryActiveId;
 
-      saveProjectsToStorage(saved, nextActiveId);
-      
-      set({ projectsList: syncProjectsList(saved) });
+      inMemoryActiveId = nextActiveId;
+      set({ projectsList: syncProjectsList(inMemoryProjectsStore) });
+      queueRepositoryWrite(async () => {
+        await projectRepository.deleteProject(id);
+        await projectRepository.setActiveProjectId(nextActiveId);
+      });
       get().loadProject(nextActiveId);
     },
 
@@ -1285,15 +1007,19 @@ mcpProposals: state.mcpProposals || [],
         copy.editorConnections = connections;
         copy.factoryFiles = getInitialFactoryFiles(copy);
 
-        const saved = getSavedProjects();
-        saved[newId] = copy;
-        saveProjectsToStorage(saved, newId);
+        inMemoryProjectsStore[newId] = copy;
+        inMemoryActiveId = newId;
 
         set({
           ...copy,
+          activeBoardId: copy.activeBoardId || '',
           selectedNodeId: null,
-          projectsList: syncProjectsList(saved)
+          projectsList: syncProjectsList(inMemoryProjectsStore)
         });
+        queueRepositoryWrite(async () => {
+          await projectRepository.saveProject(copy);
+          await projectRepository.setActiveProjectId(newId);
+        }, copy.updatedAt);
       }
     },
 
@@ -1316,22 +1042,44 @@ mcpProposals: state.mcpProposals || [],
 
         persistChange({
           ...fresh,
+          activeBoardId: fresh.activeBoardId || '',
           selectedNodeId: null
         });
       }
     },
 
+    flushProjectRepository: async () => {
+      await repositoryWriteQueue;
+    },
 
+    hydrateProjectRepository: async () => {
+      try {
+        if (typeof window !== 'undefined') {
+          await migrateLegacyLocalStorageProjects(projectRepository, window.localStorage);
+        }
 
-    loadProjectFromLocalStorage: () => {
-      const allProjects = getSavedProjects();
-      const activeId = getActiveId();
-      set({ projectsList: syncProjectsList(allProjects) });
-      if (allProjects[activeId]) {
-        get().loadProject(activeId);
-      } else {
-        const first = Object.keys(allProjects)[0];
-        if (first) get().loadProject(first);
+        let projects = await projectRepository.listProjects();
+        if (projects.length === 0) {
+          const initial = createDefaultProject();
+          await projectRepository.saveProject(initial);
+          await projectRepository.setActiveProjectId(initial.id);
+          projects = [initial];
+        }
+
+        const requestedActiveId = await projectRepository.getActiveProjectId();
+        const active = projects.find((project) => project.id === requestedActiveId) || projects[0];
+        replaceProjectCache(projects, active.id);
+
+        set({
+          ...active,
+          activeBoardId: active.activeBoardId || '',
+          selectedNodeId: null,
+          projectsList: syncProjectsList(inMemoryProjectsStore),
+        });
+        markRepositorySaved(active.updatedAt);
+      } catch (error) {
+        markRepositoryFailure(error);
+        set({ projectsList: syncProjectsList(inMemoryProjectsStore) });
       }
     },
 
@@ -1340,12 +1088,12 @@ mcpProposals: state.mcpProposals || [],
       const id = `board_${Date.now()}_${Math.random()}`;
       const newItem: BoardItem = {
         name: item.name,
-        boardType: item.boardType || 'Main PCB',
+        boardType: item.boardType || 'Unknown',
         purpose: item.purpose || '',
-        dimensionsMm: item.dimensionsMm || '50x50',
-        layerCount: item.layerCount || 2,
-        substrate: item.substrate || 'FR4',
-        placement: item.placement || 'Internal',
+        dimensionsMm: item.dimensionsMm || undefined,
+        layerCount: item.layerCount,
+        substrate: item.substrate || undefined,
+        placement: item.placement || 'Unknown',
         mountingNotes: item.mountingNotes || '',
         connectorNotes: item.connectorNotes || '',
         thermalNotes: item.thermalNotes || '',
@@ -1365,7 +1113,8 @@ mcpProposals: state.mcpProposals || [],
 
     deleteBoard: (id) => {
       const boards = (get().boards || []).filter(b => b.id !== id);
-      persistChange({ boards });
+      const activeBoardId = get().activeBoardId === id ? '' : get().activeBoardId;
+      persistChange({ boards, activeBoardId });
     },
 
     addCircuitBlock: (item) => {
@@ -1387,8 +1136,9 @@ mcpProposals: state.mcpProposals || [],
 
     addBoardComponent: (item) => {
       const id = item.id || `comp_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
-      const newComp: BoardComponent = {
-        boardId: get().activeBoardId || 'board_main',
+      const cleanItem = stripLegacyPcbPlacementPatch(item);
+      const baseComp: BoardComponent = {
+        boardId: item.boardId || get().activeBoardId || '',
         referenceDesignator: 'U1',
         componentName: 'Component',
         componentType: 'General',
@@ -1398,19 +1148,33 @@ mcpProposals: state.mcpProposals || [],
         value: '',
         partNumber: '',
         notes: '',
-        side: 'Top',
-        placementStatus: 'Unplaced',
         quantity: 1,
-        ...item,
+        pcb: {
+          placed: false,
+          xMm: undefined,
+          yMm: undefined,
+          rotationDeg: 0,
+          side: 'Top',
+          locked: false,
+          placementStatus: 'Unplaced',
+        },
+        ...cleanItem,
         id
       };
+      const newComp = applyCanonicalPcbPlacement(baseComp, item.pcb || {});
       const boardComponents = [...(get().boardComponents || []), newComp];
       persistChange({ boardComponents });
       get().markDerivedArtifactsStale(`Add board component ${newComp.referenceDesignator}`);
     },
 
     updateBoardComponent: (id, data) => {
-      const boardComponents = (get().boardComponents || []).map(c => c.id === id ? { ...c, ...data } : c);
+      const cleanData = stripLegacyPcbPlacementPatch(data);
+      const boardComponents = (get().boardComponents || []).map((component) => {
+        if (component.id !== id) return component;
+        const { pcb, ...nonPlacementData } = cleanData;
+        const updated = { ...component, ...nonPlacementData };
+        return pcb ? applyCanonicalPcbPlacement(updated, pcb) : updated;
+      });
       persistChange({ boardComponents });
       get().markDerivedArtifactsStale(`Update component ${id}`);
     },
@@ -1420,36 +1184,29 @@ mcpProposals: state.mcpProposals || [],
       const currentComp = (state.boardComponents || []).find(c => c.id === componentId);
       if (!currentComp) return;
 
-      const targetX = placement.placementX ?? placement.pcb?.xMm ?? currentComp.placementX ?? 0;
-      const targetY = placement.placementY ?? placement.pcb?.yMm ?? currentComp.placementY ?? 0;
-      const targetSide = placement.side ?? placement.pcb?.side ?? currentComp.side ?? 'Top';
-      const targetStatus = placement.placementStatus ?? currentComp.placementStatus ?? 'Placed';
+      const { boardId, ...placementPatch } = placement;
+      const componentWithOwnership = boardId !== undefined
+        ? { ...currentComp, boardId }
+        : currentComp;
+      const updatedComp = applyCanonicalPcbPlacement(componentWithOwnership, placementPatch);
+      const canonicalPlacement = updatedComp.pcb!;
+      const boardComponents = (state.boardComponents || []).map(
+        (component) => component.id === componentId ? updatedComp : component,
+      );
 
-      const updatedComp: BoardComponent = {
-        ...currentComp,
-        ...placement,
-        placementX: targetX,
-        placementY: targetY,
-        side: targetSide,
-        placementStatus: targetStatus,
-        pcb: {
-          ...currentComp.pcb,
-          ...placement.pcb,
-          placed: true,
-          xMm: targetX,
-          yMm: targetY,
-          side: (targetSide === 'Bottom' ? 'Bottom' : 'Top') as 'Top' | 'Bottom',
-          locked: placement.pcb?.locked ?? currentComp.pcb?.locked ?? false,
-          placementStatus: targetStatus
-        }
-      };
-
-      const boardComponents = (state.boardComponents || []).map(c => c.id === componentId ? updatedComp : c);
-      
       let mechanicalObjects = state.mechanicalObjects;
       const linkedMechId = currentComp.mechanicalObjectId || currentComp.linkedMechanicalObjectId;
-      if (linkedMechId && mechanicalObjects) {
-        mechanicalObjects = mechanicalObjects.map(mo => mo.id === linkedMechId ? { ...mo, xMm: targetX, yMm: targetY } : mo);
+      if (
+        linkedMechId
+        && mechanicalObjects
+        && canonicalPlacement.xMm !== undefined
+        && canonicalPlacement.yMm !== undefined
+      ) {
+        mechanicalObjects = mechanicalObjects.map((object) => (
+          object.id === linkedMechId
+            ? { ...object, xMm: canonicalPlacement.xMm!, yMm: canonicalPlacement.yMm! }
+            : object
+        ));
       }
 
       persistChange({
@@ -1530,716 +1287,14 @@ mcpProposals: state.mcpProposals || [],
       persistChange({ manufacturingChecklist });
     },
 
-    generateBoardPlanFromProduct: () => {
-      const name = get().projectName.toLowerCase();
-      const template = get().templateName?.toLowerCase() || "";
-      const boards = [...(get().boards || [])];
-
-      const addIfUnique = (item: Omit<BoardItem, 'id'>) => {
-        if (!boards.some(b => b.name.toLowerCase() === item.name.toLowerCase())) {
-          boards.push({
-            ...item,
-            id: `board_gen_${Math.random()}_${Date.now()}`
-          });
-        }
-      };
-
-      if (name.includes("ring") || template.includes("ring") || template.includes("the-ring")) {
-        addIfUnique({
-          name: "Main Curved Flex PCB",
-          boardType: "Flex PCB",
-          linkedProductArea: "Inner Housing",
-          purpose: "Hosts core MCU, IMU sensor, touch electrode connections, and haptics",
-          dimensionsMm: "18.5 x 6.5 x 0.15",
-          layerCount: 2,
-          substrate: "Polyimide Flex",
-          placement: "Ring Arc",
-          mountingNotes: "Adhesively laminated to inner support titanium structure.",
-          connectorNotes: "ZIF interface connector for programming bridge.",
-          thermalNotes: "Locate thermal vias adjacent to active regulator gates.",
-          rfNotes: "Ensure ground trace keepouts near antenna traces.",
-          status: "Concept"
-        });
-        addIfUnique({
-          name: "Charging Contact Board",
-          boardType: "Rigid PCB",
-          linkedProductArea: "Lower Housing Outer",
-          purpose: "Hosts outer battery contact charging nodes and ESD transient protect filters",
-          dimensionsMm: "6.0 x 4.0 x 0.8",
-          layerCount: 2,
-          substrate: "FR4",
-          placement: "Internal",
-          mountingNotes: "Fitted inside epoxy moisture sealing slots.",
-          connectorNotes: "Spring contact pins connecting to main Flex PCB.",
-          thermalNotes: "Requires isolation buffer from heat sources.",
-          rfNotes: "No RF shielding active on this daughterboard.",
-          status: "Concept"
-        });
-        addIfUnique({
-          name: "Debug/Test Pogo Pad Region",
-          boardType: "Debug Board",
-          linkedProductArea: "Internal Frame",
-          purpose: "SWD trace points used for post-assembly testing",
-          dimensionsMm: "8.0 x 3.0 x 0.8",
-          layerCount: 2,
-          substrate: "FR4",
-          placement: "Internal",
-          mountingNotes: "Placed along structural divider edge.",
-          connectorNotes: "Temporary bed-of-nails contact pads.",
-          thermalNotes: "No active power loads routed here.",
-          rfNotes: "Keep SWD clock trace separated from BLE antenna.",
-          status: "Concept"
-        });
-      } else if (name.includes("button") || template.includes("button") || template.includes("ble-button")) {
-        addIfUnique({
-          name: "Main Button Beacon PCB",
-          boardType: "Rigid PCB",
-          linkedProductArea: "Keyfob Casing",
-          purpose: "Hosts CR2032 battery retainer, tactile push button, BLE beacon transmitter chip, and debug header pads.",
-          dimensionsMm: "22.5 x 22.5 x 1.0",
-          layerCount: 2,
-          substrate: "FR4",
-          placement: "Internal",
-          mountingNotes: "Snaps directly into casing plastic alignment rails.",
-          connectorNotes: "Direct battery clips, debugging pogo-pins.",
-          thermalNotes: "Minimal thermal load, LDO regulator remains sleep-powered.",
-          rfNotes: "Keepout window for printed PCB trace antenna.",
-          status: "Concept"
-        });
-      } else if (name.includes("sensor") || template.includes("sensor") || template.includes("iot-sensor")) {
-        addIfUnique({
-          name: "Main Telemetry PCB",
-          boardType: "Main PCB",
-          linkedProductArea: "Weatherproof Enclosure",
-          purpose: "Core telemetry routing. Hosts ESP32 microcontroller, solar charge controller, and flash buffer memory.",
-          dimensionsMm: "55.0 x 35.0 x 1.6",
-          layerCount: 4,
-          substrate: "FR4",
-          placement: "Internal",
-          mountingNotes: "Four M3 mechanical brass standoffs.",
-          connectorNotes: "Terminal blocks for analog input sensor feeds.",
-          thermalNotes: "Exposed pad copper pour for regulator cooling.",
-          rfNotes: "Ensure ground trace keepouts near antenna traces.",
-          status: "Concept"
-        });
-        addIfUnique({
-          name: "Solar Charging Shield",
-          boardType: "Charging Board",
-          linkedProductArea: "Enclosure Top Lid",
-          purpose: "Hosts solar input voltage filters, overvoltage clamping diodes, and status charging indicator LEDs.",
-          dimensionsMm: "40.0 x 30.0 x 1.6",
-          layerCount: 2,
-          substrate: "FR4",
-          placement: "Dock",
-          mountingNotes: "Mounts to top cover lid using rubber vibration isolator gaskets.",
-          connectorNotes: "Two-pin JST connector for lithium battery pack.",
-          thermalNotes: "Keep heat sinks isolated from temperature sensor nodes.",
-          rfNotes: "No RF shielding active on this board.",
-          status: "Concept"
-        });
-      } else if (name.includes("wearable") || template.includes("wearable") || template.includes("generic-wearable")) {
-        addIfUnique({
-          name: "Main Watch circular PCB",
-          boardType: "Rigid PCB",
-          linkedProductArea: "Watch Casing Internal",
-          purpose: "Circular board outline hosting watch MCU, SPI flash, accelerometer, and AMOLED screen connector.",
-          dimensionsMm: "32.0 x 32.0 x 1.2",
-          layerCount: 4,
-          substrate: "FR4",
-          placement: "Internal",
-          mountingNotes: "Press fit with custom circular elastomer bracket.",
-          connectorNotes: "FPC ribbon cable interface for display and sensor.",
-          thermalNotes: "Thermal vias to back of board watch casing heatsink.",
-          rfNotes: "BLE matched trace to custom PCB frame antenna.",
-          status: "Concept"
-        });
-        addIfUnique({
-          name: "PPG Heart Rate Sensor Flex",
-          boardType: "Flex PCB",
-          linkedProductArea: "Casing Back Glass",
-          purpose: "Optical green LED and photodiode routing for finger/wrist heart rate telemetry.",
-          dimensionsMm: "12.0 x 10.0 x 0.15",
-          layerCount: 2,
-          substrate: "Polyimide Flex",
-          placement: "Strap",
-          mountingNotes: "Bonded with thermal tape to sensor glass windows.",
-          connectorNotes: "ZIF connector bridge to main circular PCB.",
-          thermalNotes: "Thermistor zone isolated from LED heat spikes.",
-          rfNotes: "No active radio units routed on flex tail.",
-          status: "Concept"
-        });
-      } else {
-        addIfUnique({
-          name: "Main Electronics Board",
-          boardType: "Main PCB",
-          linkedProductArea: "Core Casing",
-          purpose: "Main system control board.",
-          dimensionsMm: "45.0 x 30.0 x 1.6",
-          layerCount: 4,
-          substrate: "FR4",
-          placement: "Internal",
-          mountingNotes: "Four M2 screw mounting points.",
-          connectorNotes: "USB-C charging connector.",
-          thermalNotes: "Copper pour planes for grounding heatsinks.",
-          rfNotes: "RF microstrip path with 50-ohm target impedance.",
-          status: "Concept"
-        });
-      }
-
-      persistChange({ boards });
-    },
-
-    generateCircuitsFromBlueprint: () => {
-      const boards = get().boards || [];
-      if (boards.length === 0) return;
-      const mainBoardId = boards[0].id;
-      const circuitBlocks = [...(get().circuitBlocks || [])];
-
-      const addIfUnique = (item: Omit<CircuitBlock, 'id'>) => {
-        if (!circuitBlocks.some(cb => cb.name.toLowerCase() === item.name.toLowerCase())) {
-          circuitBlocks.push({
-            ...item,
-            id: `circuit_gen_${Math.random()}_${Date.now()}`
-          });
-        }
-      };
-
-      addIfUnique({
-        name: "MCU Circuit",
-        circuitType: "MCU",
-        boardId: mainBoardId,
-        description: "ESP32-C3 microcontroller core processor with decoupling caps and crystal oscillator.",
-        requiredComponents: "ESP32-C3-MINI-1, 40MHz Crystal, 100nF Cap (x4), 10uF Cap (x1)",
-        referenceDesignators: "U1, Y1, C1, C2, C3, C4, C5",
-        powerNets: "3V3, GND",
-        signalNets: "SWD_CLK, SWD_IO, TOUCH_INT, HAPTIC_PWM",
-        interfaceType: "SWD, GPIO, I2C, SPI",
-        datasheetNotes: "Follow decoupling layout guidelines adjacent to power pins.",
-        designNotes: "Single-ended trace routing matching 3.3V voltage constraints.",
-        risks: "Decoupling trace distance must be under 1.5mm to minimize inductance.",
-        status: "Concept"
-      });
-
-      addIfUnique({
-        name: "Power Regulation",
-        circuitType: "Power",
-        boardId: mainBoardId,
-        description: "3.3V low dropout linear voltage regulator.",
-        requiredComponents: "AP2112K-3.3TRG1 LDO, 1uF Cap (x2)",
-        referenceDesignators: "U2, C6, C7",
-        powerNets: "VBAT, 3V3, GND",
-        signalNets: "None",
-        interfaceType: "Direct Power Output",
-        datasheetNotes: "Output capacitor must have low ESR.",
-        designNotes: "Trace width must support up to 300mA current draws.",
-        risks: "Thermal dissipation. Keep ground plane copper heatsink adjacent.",
-        status: "Concept"
-      });
-
-      addIfUnique({
-        name: "Charger & Protection",
-        circuitType: "Charger",
-        boardId: mainBoardId,
-        description: "LiPo battery charger controller and protection circuit.",
-        requiredComponents: "MCP73831-2ATI/OT Charger, AP9101C BMS, MOSFET Gate",
-        referenceDesignators: "U3, U4, Q1, R1, C8",
-        powerNets: "VBUS, VBAT, GND",
-        signalNets: "CHARGE_STAT",
-        interfaceType: "Analog Input, GPIO Status",
-        datasheetNotes: "Program charge resistor sets constant current.",
-        designNotes: "Keep charging trace isolated from sensitive RF signals.",
-        risks: "Over-current protection triggers. ESD protection mandatory on charge pads.",
-        status: "Concept"
-      });
-
-      addIfUnique({
-        name: "Haptic Driver",
-        circuitType: "Haptic",
-        boardId: mainBoardId,
-        description: "Low power vibration driver circuit.",
-        requiredComponents: "DRV2605LDGSR Driver, 1uF Cap (x1), Flyback Diode",
-        referenceDesignators: "U5, D1, C9",
-        powerNets: "VBAT, 3V3, GND",
-        signalNets: "HAPTIC_PWM, HAPTIC_EN",
-        interfaceType: "PWM, I2C Control",
-        datasheetNotes: "Inductive flyback protection diode required.",
-        designNotes: "Place filter cap near driver power terminals.",
-        risks: "Vibration noise on sensor traces. Route traces with guard rings.",
-        status: "Concept"
-      });
-
-      addIfUnique({
-        name: "Touch Input",
-        circuitType: "Sensor",
-        boardId: mainBoardId,
-        description: "Capacitive touch sensing controller.",
-        requiredComponents: "I2C Touch IC, Series Resistors (x2)",
-        referenceDesignators: "U6, R2, R3",
-        powerNets: "3V3, GND",
-        signalNets: "TOUCH_SDA, TOUCH_SCL, TOUCH_INT",
-        interfaceType: "I2C, Interrupt",
-        datasheetNotes: "Shield electrodes with ground copper grid.",
-        designNotes: "Trace capacitance must be matched to prevent sensitivity losses.",
-        risks: "Water drop touch triggers. Software calibration maps mandatory.",
-        status: "Concept"
-      });
-
-      addIfUnique({
-        name: "BLE/RF Antenna",
-        circuitType: "RF",
-        boardId: mainBoardId,
-        description: "Bluetooth Low Energy RF antenna matching network.",
-        requiredComponents: "2.4GHz Chip Antenna, Inductors (x2), Capacitors (x2)",
-        referenceDesignators: "ANT1, L1, L2, C10, C11",
-        powerNets: "GND",
-        signalNets: "RF_ANT_IN",
-        interfaceType: "RF Single Ended",
-        datasheetNotes: "Requires keepout region under the chip antenna footprint.",
-        designNotes: "Route matching microstrip trace to exactly 50-ohm characteristic impedance.",
-        risks: "Antenna mismatch losses. Flex bending changes antenna matching values.",
-        status: "Concept"
-      });
-
-      addIfUnique({
-        name: "Debug & Programming",
-        circuitType: "Debug",
-        boardId: mainBoardId,
-        description: "SWD programming header connection pads.",
-        requiredComponents: "Pogo Pad Test Point (x4)",
-        referenceDesignators: "TP1, TP2, TP3, TP4",
-        powerNets: "3V3, GND",
-        signalNets: "SWD_CLK, SWD_IO",
-        interfaceType: "SWD interface",
-        datasheetNotes: "Gold plating required for contact longevity.",
-        designNotes: "Space debug pads 1.27mm center-to-center.",
-        risks: "Corrosion and shorting risks if contacts are exposed to moisture.",
-        status: "Concept"
-      });
-
-      persistChange({ circuitBlocks });
-    },
-
-    generateBoardComponentsFromBOM: () => {
-      const boards = get().boards || [];
-      if (boards.length === 0) return;
-      const mainBoardId = boards[0].id;
-      const circuitBlocks = get().circuitBlocks || [];
-      const boardComponents = [...(get().boardComponents || [])];
-
-      const addIfUnique = (item: Omit<BoardComponent, 'id'>) => {
-        if (!boardComponents.some(bc => bc.referenceDesignator.toLowerCase() === item.referenceDesignator.toLowerCase())) {
-          boardComponents.push({
-            ...item,
-            id: `cmp_gen_${Math.random()}_${Date.now()}`
-          });
-        }
-      };
-
-      get().bom.forEach((bomItem, idx) => {
-        const nameLower = bomItem.blockName.toLowerCase();
-        let ref = `U${idx + 1}`;
-        let side: 'Top' | 'Bottom' | 'Both' | 'Unknown' = 'Top';
-        let criticality: 'Low' | 'Medium' | 'High' | 'RF Critical' | 'Thermal Critical' = 'Medium';
-        let blockId = "";
-
-        if (nameLower.includes("mcu") || nameLower.includes("controller") || nameLower.includes("soc")) {
-          ref = `U1`;
-          criticality = 'High';
-          blockId = circuitBlocks.find(cb => cb.circuitType === 'MCU')?.id || "";
-        } else if (nameLower.includes("regulator") || nameLower.includes("ldo")) {
-          ref = `U2`;
-          criticality = 'Thermal Critical';
-          blockId = circuitBlocks.find(cb => cb.circuitType === 'Power')?.id || "";
-        } else if (nameLower.includes("charger")) {
-          ref = `U3`;
-          criticality = 'Thermal Critical';
-          blockId = circuitBlocks.find(cb => cb.circuitType === 'Charger')?.id || "";
-        } else if (nameLower.includes("haptic") || nameLower.includes("motor")) {
-          ref = `M1`;
-          criticality = 'Medium';
-          blockId = circuitBlocks.find(cb => cb.circuitType === 'Haptic')?.id || "";
-        } else if (nameLower.includes("antenna") || nameLower.includes("ble") || nameLower.includes("radio")) {
-          ref = `ANT1`;
-          criticality = 'RF Critical';
-          blockId = circuitBlocks.find(cb => cb.circuitType === 'RF')?.id || "";
-        } else if (nameLower.includes("battery") || nameLower.includes("cell")) {
-          ref = `BT1`;
-          side = 'Bottom';
-          criticality = 'High';
-        } else if (nameLower.includes("led")) {
-          ref = `D2`;
-          criticality = 'Low';
-        } else {
-          ref = `U_BOM_${idx + 1}`;
-        }
-
-        addIfUnique({
-          boardId: mainBoardId,
-          circuitBlockId: blockId,
-          referenceDesignator: ref,
-          componentName: bomItem.candidateComponent || "Passive Component",
-          componentType: bomItem.blockName,
-          value: bomItem.voltage || "N/A",
-          packageName: bomItem.packageSize || "0402",
-          footprint: bomItem.dimensions || "0402",
-          partNumber: bomItem.partNumber || "TBD",
-          quantity: bomItem.quantity || 1,
-          side,
-          placementCriticality: criticality,
-          datasheetUrl: bomItem.datasheetUrl,
-          supplier: bomItem.supplier || "Digikey",
-          notes: bomItem.notes || "Auto-mapped component from BOM registry."
-        });
-      });
-
-      persistChange({ boardComponents });
-    },
-
-    generateNetsFromPinMap: () => {
-      const nets = [...(get().nets || [])];
-
-      const addIfUnique = (item: Omit<NetItem, 'id'>) => {
-        if (!nets.some(n => n.netName.toLowerCase() === item.netName.toLowerCase())) {
-          nets.push({
-            ...item,
-            id: `net_gen_${Math.random()}_${Date.now()}`
-          });
-        }
-      };
-
-      // Always seed power nets
-      addIfUnique({
-        netName: "GND",
-        netType: "Ground",
-        voltage: "0V",
-        sourceComponent: "BT1",
-        sourcePin: "BAT_GND",
-        targetComponent: "U1",
-        targetPin: "GND",
-        protocol: "Power Plane",
-        currentEstimate: "150mA",
-        impedanceRequirement: "Min ground loop inductance",
-        notes: "Primary ground return path net."
-      });
-
-      addIfUnique({
-        netName: "3V3",
-        netType: "Power",
-        voltage: "3.3V",
-        sourceComponent: "U2",
-        sourcePin: "OUT_3V3",
-        targetComponent: "U1",
-        targetPin: "VDD_3V3",
-        protocol: "Power Trace",
-        currentEstimate: "80mA",
-        impedanceRequirement: "Low ESR feed",
-        notes: "Main regulated digital power net."
-      });
-
-      addIfUnique({
-        netName: "VBAT",
-        netType: "Power",
-        voltage: "3.7V",
-        sourceComponent: "BT1",
-        sourcePin: "BAT_POS",
-        targetComponent: "U2",
-        targetPin: "IN_VIN",
-        protocol: "Power Trace",
-        currentEstimate: "120mA",
-        impedanceRequirement: "Thick Trace width",
-        notes: "Battery raw power net."
-      });
-
-      get().pinMap.forEach(p => {
-        let type: 'Power' | 'Ground' | 'Signal' | 'Clock' | 'RF' | 'Differential' | 'Analog' | 'Digital' | 'Programming' = 'Signal';
-        if (p.protocol === 'Power') type = 'Power';
-        else if (p.protocol === 'Ground') type = 'Ground';
-        else if (p.protocol === 'Touch') type = 'Analog';
-        else if (p.protocol === 'UART') type = 'Programming';
-
-        addIfUnique({
-          netName: p.signalName,
-          netType: type,
-          voltage: p.voltage || "3.3V",
-          sourceComponent: "U1",
-          sourcePin: p.mcuPin || "FLOAT",
-          targetComponent: p.connectedBlock,
-          targetPin: "1",
-          protocol: p.protocol,
-          currentEstimate: "50uA",
-          impedanceRequirement: p.protocol === 'Touch' ? "Guard traces keepout shielding" : "General 50-ohm single ended",
-          notes: p.notes || "Logical signal trace."
-        });
-      });
-
-      persistChange({ nets });
-    },
-
-    generatePCBConstraintsFromBoard: () => {
-      const boards = get().boards || [];
-      if (boards.length === 0) return;
-      const mainBoard = boards[0];
-      const pcbConstraints = [...(get().pcbConstraints || [])];
-
-      const addIfUnique = (item: Omit<PCBConstraint, 'id'>) => {
-        if (!pcbConstraints.some(c => c.boardId === item.boardId && c.constraintType === item.constraintType && c.value === item.value)) {
-          pcbConstraints.push({
-            ...item,
-            id: `const_gen_${Math.random()}_${Date.now()}`
-          });
-        }
-      };
-
-      if (mainBoard.substrate === 'Polyimide Flex') {
-        addIfUnique({
-          boardId: mainBoard.id,
-          constraintType: "Flex Bend",
-          value: "1.5",
-          unit: "mm",
-          description: "Minimum dynamic bend radius constraints inside housing loop.",
-          severity: "Critical"
-        });
-        addIfUnique({
-          boardId: mainBoard.id,
-          constraintType: "Trace Width",
-          value: "4",
-          unit: "mil",
-          description: "Minimum trace width for signal lines on Polyimide flex.",
-          severity: "Warning"
-        });
-        addIfUnique({
-          boardId: mainBoard.id,
-          constraintType: "Clearance",
-          value: "4",
-          unit: "mil",
-          description: "Minimum clearance distance between separate conductive traces.",
-          severity: "Critical"
-        });
-        addIfUnique({
-          boardId: mainBoard.id,
-          constraintType: "Antenna",
-          value: "5.0",
-          unit: "mm",
-          description: "Keepout window with zero copper ground fill adjacent to BLE chip antenna.",
-          severity: "Critical"
-        });
-        addIfUnique({
-          boardId: mainBoard.id,
-          constraintType: "Test Point",
-          value: "0.8",
-          unit: "mm",
-          description: "SWD debug test point diameter minimum for spring probe contact.",
-          severity: "Info"
-        });
-      } else {
-        addIfUnique({
-          boardId: mainBoard.id,
-          constraintType: "Board Outline",
-          value: mainBoard.dimensionsMm || '100x60',
-          unit: "mm",
-          description: "Board geometry outline size constraint bounds.",
-          severity: "Info"
-        });
-        addIfUnique({
-          boardId: mainBoard.id,
-          constraintType: "Trace Width",
-          value: "6",
-          unit: "mil",
-          description: "Default signal line minimum copper width.",
-          severity: "Info"
-        });
-        addIfUnique({
-          boardId: mainBoard.id,
-          constraintType: "Clearance",
-          value: "6",
-          unit: "mil",
-          description: "Default minimum signal clearance spacing rules.",
-          severity: "Info"
-        });
-        addIfUnique({
-          boardId: mainBoard.id,
-          constraintType: "Via",
-          value: "0.3 / 0.6",
-          unit: "mm",
-          description: "Drill hole size and annular ring pad width dimensions.",
-          severity: "Info"
-        });
-      }
-
-      persistChange({ pcbConstraints });
-    },
-
-    generateManufacturingChecklist: () => {
-      const manufacturingChecklist = [...(get().manufacturingChecklist || [])];
-
-      const addIfUnique = (item: Omit<ManufacturingChecklistItem, 'id'>) => {
-        if (!manufacturingChecklist.some(m => m.item.toLowerCase() === item.item.toLowerCase())) {
-          manufacturingChecklist.push({
-            ...item,
-            id: `mfg_chk_gen_${Math.random()}_${Date.now()}`
-          });
-        }
-      };
-
-      addIfUnique({
-        category: "Schematic",
-        item: "Run Electrical Rules Check (ERC) with zero active error listings",
-        status: "Not Started",
-        ownerNotes: "Ensure floating pins are explicitly set to no-connect."
-      });
-
-      addIfUnique({
-        category: "Schematic",
-        item: "Verify component footprint mappings are compatible with selected supplier manufacturer part numbers",
-        status: "Not Started",
-        ownerNotes: "Check dual-pack logic gate pin assignments."
-      });
-
-      addIfUnique({
-        category: "PCB Layout",
-        item: "Run Design Rules Check (DRC) to ensure trace alignment matches manufacturing capabilities",
-        status: "Not Started",
-        ownerNotes: "Set clearances to 4mil matching flex board factory."
-      });
-
-      addIfUnique({
-        category: "PCB Layout",
-        item: "Verify copper keepout regions are active below BLE transceiver antenna trace",
-        status: "Not Started",
-        ownerNotes: "Clear all ground pour planes inside 5mm antenna boundary."
-      });
-
-      addIfUnique({
-        category: "PCB Layout",
-        item: "Confirm bend region clearance for polyimide flex tracks to protect traces against fractures",
-        status: "Not Started",
-        ownerNotes: "No component solder pads placed within 1.5mm of bend line."
-      });
-
-      addIfUnique({
-        category: "BOM",
-        item: "Confirm procurement pricing and active distributor stock counts match required quantities",
-        status: "Not Started",
-        ownerNotes: "Verify MCU packaging availability."
-      });
-
-      addIfUnique({
-        category: "Assembly",
-        item: "Generate Centroid CPL component coordinate pick-and-place files",
-        status: "Not Started",
-        ownerNotes: "Check coordinate origin matches layout center."
-      });
-
-      addIfUnique({
-        category: "Testing",
-        item: "Map debug pogo pad positions to test bed frame constraints",
-        status: "Not Started",
-        ownerNotes: "Align SWD pads to 1.27mm probe needles spacing."
-      });
-
-      addIfUnique({
-        category: "Compliance",
-        item: "Prepare Bluetooth emissions testing protocol documentation for FCC compliance audit",
-        status: "Not Started",
-        ownerNotes: "Set firmware test register script to continuous Tx carrier wave output."
-      });
-
-      persistChange({ manufacturingChecklist });
-    },
-
-    generateFullProductPlan: () => {
-      const before = {
-        bom: get().bom.length,
-        power: get().powerBudget.length,
-        pins: get().pinMap.length,
-        firmware: get().firmwareTasks.length,
-        testing: get().testing.length,
-        boards: (get().boards || []).length,
-        circuits: (get().circuitBlocks || []).length,
-        components: (get().boardComponents || []).length,
-        nets: (get().nets || []).length,
-        constraints: (get().pcbConstraints || []).length,
-        checklist: (get().manufacturingChecklist || []).length
-      };
-
-      // Run all generators
-      get().generateBOMFromMVP();
-      get().generatePowerFromBlueprint();
-      get().generatePinMapFromBlueprint();
-      get().generateFirmwareTasksFromBlueprint();
-      get().generateTestsFromMVP();
-      get().generateBoardPlanFromProduct();
-      get().generateCircuitsFromBlueprint();
-      get().generateBoardComponentsFromBOM();
-      get().generateNetsFromPinMap();
-      get().generatePCBConstraintsFromBoard();
-      get().generateManufacturingChecklist();
-
-      const after = {
-        bom: get().bom.length,
-        power: get().powerBudget.length,
-        pins: get().pinMap.length,
-        firmware: get().firmwareTasks.length,
-        testing: get().testing.length,
-        boards: (get().boards || []).length,
-        circuits: (get().circuitBlocks || []).length,
-        components: (get().boardComponents || []).length,
-        nets: (get().nets || []).length,
-        constraints: (get().pcbConstraints || []).length,
-        checklist: (get().manufacturingChecklist || []).length
-      };
-
-      const added = {
-        bom: after.bom - before.bom,
-        power: after.power - before.power,
-        pins: after.pins - before.pins,
-        firmware: after.firmware - before.firmware,
-        testing: after.testing - before.testing,
-        boards: after.boards - before.boards,
-        circuits: after.circuits - before.circuits,
-        components: after.components - before.components,
-        nets: after.nets - before.nets,
-        constraints: after.constraints - before.constraints,
-        checklist: after.checklist - before.checklist
-      };
-
-      const summaryParts = [
-        added.bom > 0 && `${added.bom} BOM items`,
-        added.power > 0 && `${added.power} power budget rows`,
-        added.pins > 0 && `${added.pins} pin mappings`,
-        added.firmware > 0 && `${added.firmware} firmware tasks`,
-        added.testing > 0 && `${added.testing} test stages`,
-        added.boards > 0 && `${added.boards} boards`,
-        added.circuits > 0 && `${added.circuits} circuits`,
-        added.components > 0 && `${added.components} board components`,
-        added.nets > 0 && `${added.nets} net items`,
-        added.constraints > 0 && `${added.constraints} PCB constraints`,
-        added.checklist > 0 && `${added.checklist} checklist items`
-      ].filter(Boolean);
-
-      const summaryStr = summaryParts.length > 0
-        ? `Added: ${summaryParts.join(', ')}.`
-        : "No new items added. Your project plan is already fully up to date.";
-
-      return {
-        success: true,
-        summary: summaryStr
-      };
-    },
-
     updateEditorObjectPosition: (mode, id, x, y) => {
       const layouts = { ...(get().editorLayouts || {}) };
       const modeObjects = layouts[mode] || [];
-      const updated = modeObjects.map(obj => obj.id === id ? { ...obj, x, y } : obj);
-      layouts[mode] = updated;
-      
-      let boardComponents = get().boardComponents || [];
-      const targetObj = modeObjects.find(o => o.id === id);
-      if (mode === 'components' && targetObj && targetObj.sourceType === 'component' && targetObj.sourceId) {
-        boardComponents = boardComponents.map(bc => bc.id === targetObj.sourceId ? { ...bc, placementX: x, placementY: y } : bc);
-      }
+      layouts[mode] = modeObjects.map(obj => obj.id === id ? { ...obj, x, y } : obj);
 
-      persistChange({ editorLayouts: layouts, boardComponents });
+      // Editor layout coordinates are a display projection. They must never
+      // mutate PCB engineering placement; PCB changes go through updatePCBPlacement.
+      persistChange({ editorLayouts: layouts });
     },
 
     updateEditorObjectSize: (mode, id, width, height) => {
@@ -2254,13 +1309,8 @@ mcpProposals: state.mcpProposals || [],
       const modeObjects = layouts[mode] || [];
       layouts[mode] = modeObjects.map(obj => obj.id === id ? { ...obj, rotation } : obj);
 
-      let boardComponents = get().boardComponents || [];
-      const targetObj = modeObjects.find(o => o.id === id);
-      if (mode === 'components' && targetObj && targetObj.sourceType === 'component' && targetObj.sourceId) {
-        boardComponents = boardComponents.map(bc => bc.id === targetObj.sourceId ? { ...bc, rotationDeg: rotation } : bc);
-      }
-
-      persistChange({ editorLayouts: layouts, boardComponents });
+      // Display rotation is not PCB engineering rotation.
+      persistChange({ editorLayouts: layouts });
     },
 
     updateEditorObjectMetadata: (mode, id, metadata) => {
@@ -2380,61 +1430,6 @@ mcpProposals: state.mcpProposals || [],
         editorLayouts: currentLayouts, 
         editorConnections: [...currentConns, ...modeConns] 
       });
-    },
-
-    autoPlaceComponents: () => {
-      const project = getCleanProjectData(get());
-      const placed = autoPlaceComponents(project);
-      persistChange({ boardComponents: placed });
-      get().generateEditorLayouts();
-    },
-
-    autoCreateNetsFromPinMap: () => {
-      const project = getCleanProjectData(get());
-      const nets = autoCreateNetsFromPinMap(project);
-      persistChange({ nets });
-      get().generateEditorLayouts();
-    },
-
-    autoCreatePinMapFromCircuits: () => {
-      const project = getCleanProjectData(get());
-      const pinMap = autoCreatePinMapFromCircuits(project);
-      persistChange({ pinMap });
-      get().generateEditorLayouts();
-    },
-
-    autoCreateFirmwareTasksFromHardware: () => {
-      const project = getCleanProjectData(get());
-      const firmwareTasks = autoCreateFirmwareTasksFromHardware(project);
-      persistChange({ firmwareTasks });
-      get().generateEditorLayouts();
-    },
-
-    autoCreateTestsFromHardware: () => {
-      const project = getCleanProjectData(get());
-      const testing = autoCreateTestsFromHardware(project);
-      persistChange({ testing });
-      get().generateEditorLayouts();
-    },
-
-    autoCreateHandoffChecklist: () => {
-      const project = getCleanProjectData(get());
-      const checklist = autoCreateHandoffChecklist(project);
-      persistChange({ manufacturingChecklist: checklist });
-      get().generateEditorLayouts();
-    },
-
-    fixMissingDimensionsWithPlaceholder: () => {
-      const project = getCleanProjectData(get());
-      const boards = fixMissingDimensionsWithPlaceholder(project);
-      persistChange({ boards });
-      get().generateEditorLayouts();
-    },
-
-    addRequiredFactoryFileChecklist: () => {
-      const factoryFiles = get().factoryFiles || getInitialFactoryFiles(get());
-      persistChange({ factoryFiles });
-      get().generateEditorLayouts();
     },
 
     updateFactoryFileStatus: (fileKey, status, notes, source, fileName) => {
@@ -2715,13 +1710,16 @@ mcpProposals: state.mcpProposals || [],
     },
 
     addI2cPullupResistor: () => {
+      const targetBoard = resolveTargetBoard(get());
+      if (!targetBoard) return;
       const components = [...(get().boardComponents || [])];
       const nextIdx = components.length + 1;
+      const circuitBlockId = (get().circuitBlocks || []).find(block => block.boardId === targetBoard.id && block.circuitType === 'MCU')?.id;
       
-      const r1: BoardComponent = {
+      const r1 = withUnplacedPcb({
         id: `cmp_r_pull1_${Date.now()}`,
-        boardId: "board_main",
-        circuitBlockId: "circuit_mcu",
+        boardId: targetBoard.id,
+        circuitBlockId,
         referenceDesignator: `R${nextIdx}`,
         componentName: "Resistor 10kΩ 0603",
         componentType: "Resistor",
@@ -2730,17 +1728,14 @@ mcpProposals: state.mcpProposals || [],
         footprint: "R_0603",
         partNumber: "RC0603FR-0710KL",
         quantity: 1,
-        side: "Top",
         placementCriticality: "Medium",
-        placementX: 200,
-        placementY: 90,
         notes: "I2C SDA pullup"
-      };
+      }, 'Top');
 
-      const r2: BoardComponent = {
+      const r2 = withUnplacedPcb({
         id: `cmp_r_pull2_${Date.now()}`,
-        boardId: "board_main",
-        circuitBlockId: "circuit_mcu",
+        boardId: targetBoard.id,
+        circuitBlockId,
         referenceDesignator: `R${nextIdx + 1}`,
         componentName: "Resistor 10kΩ 0603",
         componentType: "Resistor",
@@ -2749,12 +1744,9 @@ mcpProposals: state.mcpProposals || [],
         footprint: "R_0603",
         partNumber: "RC0603FR-0710KL",
         quantity: 1,
-        side: "Top",
         placementCriticality: "Medium",
-        placementX: 200,
-        placementY: 100,
         notes: "I2C SCL pullup"
-      };
+      }, 'Top');
 
       persistChange({ boardComponents: [...components, r1, r2] });
       get().generateEditorLayouts();
@@ -2762,13 +1754,16 @@ mcpProposals: state.mcpProposals || [],
     },
 
     addFlybackDiode: () => {
+      const targetBoard = resolveTargetBoard(get());
+      if (!targetBoard) return;
       const components = [...(get().boardComponents || [])];
       const nextIdx = components.length + 1;
+      const circuitBlockId = (get().circuitBlocks || []).find(block => block.boardId === targetBoard.id && block.circuitType === 'Haptic')?.id;
       
-      const d: BoardComponent = {
+      const diode = withUnplacedPcb({
         id: `cmp_d_fly_${Date.now()}`,
-        boardId: "board_main",
-        circuitBlockId: "circuit_haptic",
+        boardId: targetBoard.id,
+        circuitBlockId,
         referenceDesignator: `D${nextIdx}`,
         componentName: "Schottky Diode SOD123",
         componentType: "Diode",
@@ -2777,26 +1772,26 @@ mcpProposals: state.mcpProposals || [],
         footprint: "SOD123",
         partNumber: "B130-13-F",
         quantity: 1,
-        side: "Top",
         placementCriticality: "High",
-        placementX: 180,
-        placementY: 160,
         notes: "Motor flyback clamp protection"
-      };
+      }, 'Top');
 
-      persistChange({ boardComponents: [...components, d] });
+      persistChange({ boardComponents: [...components, diode] });
       get().generateEditorLayouts();
       get().runFullDesignReview();
     },
 
     addDebugTestPad: () => {
+      const targetBoard = resolveTargetBoard(get());
+      if (!targetBoard) return;
       const components = [...(get().boardComponents || [])];
       const nextIdx = components.length + 1;
+      const circuitBlockId = (get().circuitBlocks || []).find(block => block.boardId === targetBoard.id && block.circuitType === 'Debug')?.id;
       
-      const tp1: BoardComponent = {
+      const tp1 = withUnplacedPcb({
         id: `cmp_tp_swdio_${Date.now()}`,
-        boardId: "board_main",
-        circuitBlockId: "circuit_debug",
+        boardId: targetBoard.id,
+        circuitBlockId,
         referenceDesignator: `TP${nextIdx}`,
         componentName: "Programming Pad SWDIO",
         componentType: "Connector",
@@ -2805,17 +1800,14 @@ mcpProposals: state.mcpProposals || [],
         footprint: "TEST_PAD",
         partNumber: "TP_1MM_ROUND",
         quantity: 1,
-        side: "Bottom",
         placementCriticality: "High",
-        placementX: 280,
-        placementY: 50,
         notes: "MCU SWDIO target interface point"
-      };
+      }, 'Bottom');
 
-      const tp2: BoardComponent = {
+      const tp2 = withUnplacedPcb({
         id: `cmp_tp_swclk_${Date.now()}`,
-        boardId: "board_main",
-        circuitBlockId: "circuit_debug",
+        boardId: targetBoard.id,
+        circuitBlockId,
         referenceDesignator: `TP${nextIdx + 1}`,
         componentName: "Programming Pad SWCLK",
         componentType: "Connector",
@@ -2824,18 +1816,29 @@ mcpProposals: state.mcpProposals || [],
         footprint: "TEST_PAD",
         partNumber: "TP_1MM_ROUND",
         quantity: 1,
-        side: "Bottom",
         placementCriticality: "High",
-        placementX: 280,
-        placementY: 60,
         notes: "MCU SWCLK target interface point"
-      };
+      }, 'Bottom');
 
       persistChange({ boardComponents: [...components, tp1, tp2] });
       get().generateEditorLayouts();
       get().runFullDesignReview();
     },
+
     addProjectComponentFromLibrary: (libComp, boardId, circuitBlockId) => {
+      const targetBoardId = boardId || get().activeBoardId;
+      const targetBoard = (get().boards || []).find(board => board.id === targetBoardId);
+      if (!targetBoard) {
+        throw new Error('A real project board must be selected before adding a component from the library.');
+      }
+
+      const targetBlock = circuitBlockId
+        ? (get().circuitBlocks || []).find(block => block.id === circuitBlockId && block.boardId === targetBoard.id)
+        : undefined;
+      if (circuitBlockId && !targetBlock) {
+        throw new Error('The selected circuit block does not belong to the target board.');
+      }
+
       const components = get().boardComponents || [];
       const prefix = libComp.category === 'Resistor' ? 'R' :
                      libComp.category === 'Capacitor' ? 'C' :
@@ -2861,7 +1864,7 @@ mcpProposals: state.mcpProposals || [],
       const bomItem: BOMItem = {
         id: bomId,
         componentId: compId,
-        blockName: circuitBlockId || 'Block',
+        blockName: targetBlock?.name || 'Unassigned',
         candidateComponent: libComp.name,
         partNumber: libComp.partNumber || '',
         stage: 'Prototype',
@@ -2874,7 +1877,7 @@ mcpProposals: state.mcpProposals || [],
         costEstimate: '0.00',
         supplier: libComp.manufacturer || 'Generic',
         supplierUrl: '',
-        datasheetUrl: '',
+        datasheetUrl: libComp.datasheetUrl || '',
         status: 'Not Started',
         risk: '',
         alternative: '',
@@ -2891,13 +1894,15 @@ mcpProposals: state.mcpProposals || [],
         packageName: libComp.packageName,
         footprint: libComp.footprintName,
         partNumber: libComp.partNumber || '',
+        manufacturer: libComp.manufacturer || '',
+        datasheetUrl: libComp.datasheetUrl || '',
         pins: libComp.pins || [],
-        boardId: boardId || get().activeBoardId || 'board-main',
-        circuitBlockId: circuitBlockId || '',
+        boardId: targetBoard.id,
+        circuitBlockId: targetBlock?.id,
         bomItemId: bomId,
         quantity: libComp.defaultQuantity || 1,
         schematic: { placed: false, x: 150, y: 150, rotation: 0, locked: false },
-        pcb: { placed: false, xMm: 0, yMm: 0, rotationDeg: 0, side: 'Top' as const, locked: false, placementStatus: 'Unplaced' as const },
+        pcb: { placed: false, xMm: undefined, yMm: undefined, rotationDeg: 0, side: 'Top' as const, locked: false, placementStatus: 'Unplaced' as const },
         status: 'Selected' as const,
         notes: libComp.description || ''
       };
@@ -2909,7 +1914,8 @@ mcpProposals: state.mcpProposals || [],
       
       persistChange({
         boardComponents: updatedComponents,
-        bom: updatedBom
+        bom: updatedBom,
+        activeBoardId: targetBoard.id
       });
 
       return newComp;
@@ -2921,14 +1927,12 @@ mcpProposals: state.mcpProposals || [],
       if (index === -1) return;
 
       const current = components[index];
-      let updated = { ...current, ...data };
-      
-      // Keep legacy and nested fields synchronized
-      if (data.pcb) {
-        updated.pcb = { ...current.pcb, ...data.pcb };
-        updated = syncNestedPcbFields(updated);
-      } else if (data.placementX !== undefined || data.placementY !== undefined || data.rotationDeg !== undefined || data.side !== undefined || data.lockedPlacement !== undefined || data.placementStatus !== undefined) {
-        updated = syncLegacyPlacementFields(updated);
+      const cleanData = stripLegacyPcbPlacementPatch(data);
+      const { pcb, ...nonPlacementData } = cleanData;
+      let updated = { ...current, ...nonPlacementData };
+
+      if (pcb) {
+        updated = applyCanonicalPcbPlacement(updated, pcb);
       }
 
       const updatedComponents = [...components];
@@ -2997,16 +2001,7 @@ mcpProposals: state.mcpProposals || [],
               locked: false,
               placementStatus: 'Unplaced' as const
             };
-            return {
-              ...c,
-              pcb: updatedPcb,
-              placementX: undefined,
-              placementY: undefined,
-              rotationDeg: 0,
-              side: 'Top' as const,
-              lockedPlacement: false,
-              placementStatus: 'Unplaced' as const
-            };
+            return applyCanonicalPcbPlacement(c, updatedPcb);
           }
           return c;
         });
@@ -3099,16 +2094,7 @@ mcpProposals: state.mcpProposals || [],
             locked: c.pcb?.locked || false,
             placementStatus: 'Placed' as const
           };
-          return {
-            ...c,
-            pcb: updatedPcb,
-            placementX: x,
-            placementY: y,
-            rotationDeg: updatedPcb.rotationDeg,
-            side: updatedPcb.side,
-            lockedPlacement: updatedPcb.locked,
-            placementStatus: 'Placed' as const
-          };
+          return applyCanonicalPcbPlacement(c, updatedPcb);
         }
         return c;
       });
@@ -3360,6 +2346,65 @@ mcpProposals: state.mcpProposals || [],
       persistChange({ requirements: updated });
     },
 
+    applyLegacyRequirementsAdoptionPlan: (plan) => {
+      const state = get();
+
+      if (!plan.canApply) {
+        return { success: false, reason: 'Requirements adoption plan is not fully resolved and cannot be applied.' };
+      }
+      if (plan.projectId !== state.id) {
+        return { success: false, reason: 'Requirements adoption plan belongs to a different project.' };
+      }
+      if (plan.sourceRevision !== state.version) {
+        return { success: false, reason: 'Project revision changed after requirement review. Regenerate the preview and plan.' };
+      }
+      if ((state.requirements || []).length > 0) {
+        return { success: false, reason: 'Canonical requirements already exist. Reconciliation is required.' };
+      }
+
+      const patch = projectPatchFromLegacyRequirementsApplyPlan(plan);
+      get().executeProjectCommand(
+        'ADOPT_LEGACY_REQUIREMENTS',
+        `Adopt reviewed legacy requirements (${plan.adoptionSessionId})`,
+        () => {
+          persistChange(patch);
+        },
+      );
+
+      return { success: true };
+    },
+
+    applyLegacyRequirementsReconciliationPlan: async (plan) => {
+      const state = get();
+
+      if (!plan.canApply) {
+        return { success: false, reason: 'Requirements reconciliation plan is not fully resolved and cannot be applied.' };
+      }
+      if (plan.projectId !== state.id) {
+        return { success: false, reason: 'Requirements reconciliation plan belongs to a different project.' };
+      }
+
+      const currentPreview = await previewLegacyRequirementsReconciliation(state as ProjectState);
+      const currentFingerprint = await fingerprintLegacyRequirementsReconciliation(currentPreview);
+      if (currentFingerprint !== plan.previewFingerprint) {
+        return {
+          success: false,
+          reason: 'Requirements reconciliation preview is stale because source or canonical requirements changed after review.',
+        };
+      }
+
+      const patch = projectPatchFromRequirementsReconciliationPlan(plan);
+      get().executeProjectCommand(
+        'RECONCILE_LEGACY_REQUIREMENTS',
+        `Apply reviewed requirements reconciliation (${plan.previewFingerprint.slice(0, 18)})`,
+        () => {
+          persistChange(patch);
+        },
+      );
+
+      return { success: true };
+    },
+
     addArchitectureNode: (node) => {
       const id = `arch_node_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
       const list = get().architectureNodes || [];
@@ -3432,6 +2477,65 @@ mcpProposals: state.mcpProposals || [],
       persistChange({ validationTests: updated });
     },
 
+    applyLegacyValidationAdoptionPlan: (plan) => {
+      const state = get();
+
+      if (!plan.canApply) {
+        return { success: false, reason: 'Validation adoption plan is not fully resolved and cannot be applied.' };
+      }
+      if (plan.projectId !== state.id) {
+        return { success: false, reason: 'Validation adoption plan belongs to a different project.' };
+      }
+      if (plan.sourceRevision !== state.version) {
+        return { success: false, reason: 'Project revision changed after validation review. Regenerate the preview and plan.' };
+      }
+      if ((state.validationTests || []).length > 0) {
+        return { success: false, reason: 'Canonical validation already exists. Reconciliation is required.' };
+      }
+
+      const patch = projectPatchFromLegacyValidationApplyPlan(plan);
+      get().executeProjectCommand(
+        'ADOPT_LEGACY_VALIDATION',
+        `Adopt reviewed legacy validation (${plan.adoptionSessionId})`,
+        () => {
+          persistChange(patch);
+        },
+      );
+
+      return { success: true };
+    },
+
+    applyLegacyValidationReconciliationPlan: async (plan) => {
+      const state = get();
+
+      if (!plan.canApply) {
+        return { success: false, reason: 'Validation reconciliation plan is not fully resolved and cannot be applied.' };
+      }
+      if (plan.projectId !== state.id) {
+        return { success: false, reason: 'Validation reconciliation plan belongs to a different project.' };
+      }
+
+      const currentPreview = await previewLegacyValidationReconciliation(state as ProjectState);
+      const currentFingerprint = await fingerprintLegacyValidationReconciliation(currentPreview);
+      if (currentFingerprint !== plan.previewFingerprint) {
+        return {
+          success: false,
+          reason: 'Validation reconciliation preview is stale because source or canonical validation changed after review.',
+        };
+      }
+
+      const patch = projectPatchFromValidationReconciliationPlan(plan);
+      get().executeProjectCommand(
+        'RECONCILE_LEGACY_VALIDATION',
+        `Apply reviewed legacy validation reconciliation (${plan.previewFingerprint.slice(0, 18)})`,
+        () => {
+          persistChange(patch);
+        },
+      );
+
+      return { success: true };
+    },
+
     // Architecture Connections
     addArchitectureConnection: (conn) => {
       const id = `arch_conn_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
@@ -3449,6 +2553,65 @@ mcpProposals: state.mcpProposals || [],
       const list = get().architectureConnections || [];
       const updated = list.filter(c => c.id !== id);
       persistChange({ architectureConnections: updated });
+    },
+
+    applyLegacyArchitectureAdoptionPlan: (plan) => {
+      const state = get();
+
+      if (!plan.canApply) {
+        return { success: false, reason: 'Adoption plan is not fully resolved and cannot be applied.' };
+      }
+      if (plan.projectId !== state.id) {
+        return { success: false, reason: 'Adoption plan belongs to a different project.' };
+      }
+      if (plan.sourceRevision !== state.version) {
+        return { success: false, reason: 'Project revision changed after adoption review. Regenerate the preview and plan.' };
+      }
+      if ((state.architectureNodes || []).length > 0 || (state.architectureConnections || []).length > 0) {
+        return { success: false, reason: 'Canonical architecture already exists. Reconciliation is required.' };
+      }
+
+      const patch = projectPatchFromLegacyArchitectureApplyPlan(plan);
+      get().executeProjectCommand(
+        'ADOPT_LEGACY_ARCHITECTURE',
+        `Adopt reviewed legacy architecture (${plan.adoptionSessionId})`,
+        () => {
+          persistChange(patch);
+        },
+      );
+
+      return { success: true };
+    },
+
+    applyLegacyArchitectureReconciliationPlan: async (plan) => {
+      const state = get();
+
+      if (!plan.canApply) {
+        return { success: false, reason: 'Reconciliation plan is not fully resolved and cannot be applied.' };
+      }
+      if (plan.projectId !== state.id) {
+        return { success: false, reason: 'Reconciliation plan belongs to a different project.' };
+      }
+
+      const currentPreview = await previewLegacyArchitectureReconciliation(state as ProjectState);
+      const currentFingerprint = await fingerprintLegacyArchitectureReconciliation(currentPreview);
+      if (currentFingerprint !== plan.previewFingerprint) {
+        return {
+          success: false,
+          reason: 'Reconciliation preview is stale because source or canonical architecture changed after review.',
+        };
+      }
+
+      const patch = projectPatchFromArchitectureReconciliationPlan(plan);
+      get().executeProjectCommand(
+        'RECONCILE_LEGACY_ARCHITECTURE',
+        `Apply reviewed legacy architecture reconciliation (${plan.previewFingerprint.slice(0, 18)})`,
+        () => {
+          persistChange(patch);
+        },
+      );
+
+      return { success: true };
     },
 
     // Mechanical Dimensions
@@ -3526,8 +2689,8 @@ mcpProposals: state.mcpProposals || [],
         'mechanicalZones', 'assemblyLayers', 'schematicSymbols', 'schematicConnections',
         'schematicWires', 'pcbLayers', 'copperShapes', 'traces', 'vias', 'drillHoles',
         'boardOutlines', 'pcbRules', 'reviewResults', 'padNetAssignments', 'keepoutZones',
-        'requirements', 'architectureNodes', 'architectureConnections', 'mechanicalObjects', 'mechanicalDimensions',
-        'mechanicalBodies', 'firmwareModules', 'firmwareStates', 'firmwareTransitions', 'validationTests'
+        'requirements', 'requirementsReconciliationSuppressions', 'architectureNodes', 'architectureConnections', 'architectureReconciliationSuppressions', 'mechanicalObjects', 'mechanicalDimensions',
+        'mechanicalBodies', 'firmwareModules', 'firmwareStates', 'firmwareTransitions', 'validationTests', 'validationReconciliationSuppressions'
       ];
 
       const state = get();
@@ -3563,8 +2726,8 @@ mcpProposals: state.mcpProposals || [],
         'mechanicalZones', 'assemblyLayers', 'schematicSymbols', 'schematicConnections',
         'schematicWires', 'pcbLayers', 'copperShapes', 'traces', 'vias', 'drillHoles',
         'boardOutlines', 'pcbRules', 'reviewResults', 'padNetAssignments', 'keepoutZones',
-        'requirements', 'architectureNodes', 'architectureConnections', 'mechanicalObjects', 'mechanicalDimensions',
-        'mechanicalBodies', 'firmwareModules', 'firmwareStates', 'firmwareTransitions', 'validationTests'
+        'requirements', 'requirementsReconciliationSuppressions', 'architectureNodes', 'architectureConnections', 'architectureReconciliationSuppressions', 'mechanicalObjects', 'mechanicalDimensions',
+        'mechanicalBodies', 'firmwareModules', 'firmwareStates', 'firmwareTransitions', 'validationTests', 'validationReconciliationSuppressions'
       ];
 
       const updatedState = get();
@@ -3616,8 +2779,8 @@ mcpProposals: state.mcpProposals || [],
         'mechanicalZones', 'assemblyLayers', 'schematicSymbols', 'schematicConnections',
         'schematicWires', 'pcbLayers', 'copperShapes', 'traces', 'vias', 'drillHoles',
         'boardOutlines', 'pcbRules', 'reviewResults', 'padNetAssignments', 'keepoutZones',
-        'requirements', 'architectureNodes', 'architectureConnections', 'mechanicalObjects', 'mechanicalDimensions',
-        'mechanicalBodies', 'firmwareModules', 'firmwareStates', 'firmwareTransitions', 'validationTests'
+        'requirements', 'requirementsReconciliationSuppressions', 'architectureNodes', 'architectureConnections', 'architectureReconciliationSuppressions', 'mechanicalObjects', 'mechanicalDimensions',
+        'mechanicalBodies', 'firmwareModules', 'firmwareStates', 'firmwareTransitions', 'validationTests', 'validationReconciliationSuppressions'
       ];
 
       const state = get();
@@ -3706,15 +2869,22 @@ mcpProposals: state.mcpProposals || [],
       const migrated = migrateProjectSchema(deserialized);
       const issues = validateProjectIntegrity(migrated);
 
-      const cleanProject = getCleanProjectData(migrated as ProjectState);
-      const saved = getSavedProjects();
-      saved[cleanProject.id] = cleanProject;
-      saveProjectsToStorage(saved, cleanProject.id);
+      const cleanProject = getCleanProjectData({
+        ...get(),
+        ...migrated,
+        activeBoardId: migrated.activeBoardId || ''
+      } as ProjectState);
+      inMemoryProjectsStore[cleanProject.id] = cleanProject;
+      inMemoryActiveId = cleanProject.id;
 
       set({
         ...cleanProject,
-        projectsList: syncProjectsList(saved)
+        projectsList: syncProjectsList(inMemoryProjectsStore)
       });
+      queueRepositoryWrite(async () => {
+        await projectRepository.saveProject(cleanProject);
+        await projectRepository.setActiveProjectId(cleanProject.id);
+      }, cleanProject.updatedAt);
 
       return { success: issues.filter(i => i.severity === 'Error').length === 0, issues };
     }

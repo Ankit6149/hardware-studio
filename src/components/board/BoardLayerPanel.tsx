@@ -1,7 +1,7 @@
 import React from 'react';
 import { useProjectStore } from '../../store/projectStore';
 import { BoardDesignerUIState } from './boardInteraction';
-import { Eye, EyeOff, Layers } from 'lucide-react';
+import { Eye, EyeOff, Layers, Plus } from 'lucide-react';
 import { useFeedback } from '../feedback/FeedbackProvider';
 
 interface BoardLayerPanelProps {
@@ -10,15 +10,15 @@ interface BoardLayerPanelProps {
 }
 
 const LAYER_DEFS = [
-  { key: 'top-copper', label: 'Top Copper', color: '#ef4444' },
-  { key: 'bottom-copper', label: 'Bottom Copper', color: '#3b82f6' },
-  { key: 'silkscreen', label: 'Silkscreen', color: '#fbbf24' },
-  { key: 'mask', label: 'Solder Mask', color: '#a855f7' },
-  { key: 'paste', label: 'Paste', color: '#f97316' },
-  { key: 'drill', label: 'Drills / Vias', color: '#94a3b8' },
-  { key: 'keepouts', label: 'Keepouts', color: '#ef4444' },
-  { key: 'ratsnest', label: 'Ratsnest', color: '#475569' },
-  { key: 'drc', label: 'DRC Markers', color: '#fca5a5' },
+  { key: 'top-copper', label: 'Top Copper', color: '#b84a3c' },
+  { key: 'bottom-copper', label: 'Bottom Copper', color: '#405a78' },
+  { key: 'silkscreen', label: 'Silkscreen', color: '#b38b32' },
+  { key: 'mask', label: 'Solder Mask', color: '#75607f' },
+  { key: 'paste', label: 'Paste', color: '#a9653a' },
+  { key: 'drill', label: 'Drills / Vias', color: '#77736b' },
+  { key: 'keepouts', label: 'Keepouts', color: '#a44a42' },
+  { key: 'ratsnest', label: 'Ratsnest', color: '#55524d' },
+  { key: 'drc', label: 'DRC Markers', color: '#b55b55' },
 ];
 
 export const BoardLayerPanel: React.FC<BoardLayerPanelProps> = ({ viewState, onViewStateChange }) => {
@@ -26,13 +26,12 @@ export const BoardLayerPanel: React.FC<BoardLayerPanelProps> = ({ viewState, onV
   const { notify, prompt: requestText } = useFeedback();
   const { layerVisibility, activeLayerId, activeBoardId } = viewState;
 
-
   const handleAddBoard = async () => {
     const name = await requestText({
       title: 'Create a PCB board',
-      description: 'Add a separate board document to this project. The board will start with default prototype settings that can be edited afterward.',
+      description: 'Create a real board identity for this project. Physical dimensions, stackup, and manufacturing details can be completed in Board settings.',
       label: 'Board name',
-      defaultValue: `Multi-board Layout ${(boards || []).length + 1}`,
+      defaultValue: `PCB ${(boards || []).length + 1}`,
       placeholder: 'Main controller board',
       required: true,
       minLength: 2,
@@ -44,7 +43,7 @@ export const BoardLayerPanel: React.FC<BoardLayerPanelProps> = ({ viewState, onV
     const state = useProjectStore.getState();
     const newBoard = state.addBoard({
       name,
-      mountingNotes: 'Added via Multi-board manager',
+      mountingNotes: 'Created from the PCB board selector.',
     });
     state.setActiveBoard(newBoard.id);
     onViewStateChange({ activeBoardId: newBoard.id });
@@ -63,73 +62,43 @@ export const BoardLayerPanel: React.FC<BoardLayerPanelProps> = ({ viewState, onV
   };
 
   return (
-    <div className="w-48 bg-white border-r border-slate-200 flex flex-col shrink-0 overflow-hidden shadow-sm">
-      <div className="p-2 border-b border-slate-200 bg-slate-50/50">
-        <div className="flex items-center gap-1.5 mb-2">
-          <Layers className="w-3.5 h-3.5 text-indigo-600" />
-          <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Layers</span>
+    <section className="flex h-full w-48 shrink-0 flex-col overflow-hidden bg-white" aria-label="PCB layers">
+      <div className="border-b border-slate-200 bg-slate-50 p-2.5">
+        <div className="flex items-center gap-1.5">
+          <Layers className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+          <span className="text-[10px] font-semibold text-slate-700">Layers</span>
         </div>
-
-        {/* Board selector */}
-        <div className="space-y-1.5 mb-2.5">
-          <label className="text-[8px] text-slate-400 font-bold block uppercase tracking-wider">PCB Board</label>
-          <div className="flex gap-1">
-            <select
-              value={activeBoardId || 'board-main'}
-              onChange={(e) => {
-                const val = e.target.value;
-                useProjectStore.getState().setActiveBoard(val);
-                onViewStateChange({ activeBoardId: val });
-              }}
-              className="flex-1 bg-white text-slate-800 text-[10px] px-2 py-0.5 rounded border border-slate-200 font-mono focus:outline-none focus:border-indigo-500 shadow-xs"
-            >
-              {(boards || []).map(b => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
-            <button
-              onClick={() => void handleAddBoard()}
-              className="px-1.5 py-0.5 bg-slate-100 hover:bg-slate-200 text-indigo-600 font-bold text-[9px] rounded border border-slate-200"
-              title="Add a new PCB board layer"
-            >
-              +
-            </button>
-          </div>
+        <label className="mt-2 block text-[9px] font-medium text-slate-500" htmlFor="pcb-layer-board">Board</label>
+        <div className="mt-1 flex gap-1">
+          <select
+            id="pcb-layer-board"
+            value={activeBoardId || ''}
+            onChange={(event) => {
+              const boardId = event.target.value;
+              if (!boardId) return;
+              useProjectStore.getState().setActiveBoard(boardId);
+              onViewStateChange({ activeBoardId: boardId });
+            }}
+            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[10px] text-slate-800 focus:border-slate-500 focus:outline-none"
+          >
+            <option value="" disabled>Select board</option>
+            {(boards || []).map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}
+          </select>
+          <button type="button" onClick={() => void handleAddBoard()} className="grid h-7 w-7 place-items-center rounded-md border border-slate-300 bg-white text-slate-600 hover:bg-slate-100" aria-label="Add PCB board" title="Add PCB board"><Plus className="h-3.5 w-3.5" /></button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5 bg-white">
-        {LAYER_DEFS.map(layer => {
+      <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+        {LAYER_DEFS.map((layer) => {
           const visible = layerVisibility[layer.key] !== false;
           const isActive = activeLayerId === layer.key;
           return (
-            <div
-              key={layer.key}
-              className={`flex items-center gap-1.5 px-2 py-1 rounded text-[10px] cursor-pointer transition-all ${
-                isActive ? 'bg-indigo-50 ring-1 ring-indigo-300 font-semibold text-indigo-950' : 'hover:bg-slate-50 text-slate-700'
-              }`}
-            >
-              <button
-                onClick={() => toggleLayer(layer.key)}
-                className="shrink-0"
-                title={visible ? 'Hide layer' : 'Show layer'}
-              >
-                {visible ? (
-                  <Eye className="w-3 h-3 text-slate-400" />
-                ) : (
-                  <EyeOff className="w-3 h-3 text-slate-600" />
-                )}
+            <div key={layer.key} className={`flex min-h-9 items-center gap-1.5 rounded-md px-1.5 ${isActive ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>
+              <button type="button" onClick={() => toggleLayer(layer.key)} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-white hover:text-slate-700" title={visible ? `Hide ${layer.label}` : `Show ${layer.label}`} aria-label={`${visible ? 'Hide' : 'Show'} ${layer.label}`}>
+                {visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
               </button>
-              <div
-                className="w-2.5 h-2.5 rounded-sm shrink-0"
-                style={{ backgroundColor: layer.color, opacity: visible ? 1 : 0.3 }}
-              />
-              <button
-                onClick={() => onViewStateChange({ activeLayerId: layer.key })}
-                className={`flex-1 text-left font-semibold truncate ${
-                  visible ? 'text-slate-300' : 'text-slate-600'
-                }`}
-              >
+              <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: layer.color, opacity: visible ? 1 : 0.3 }} aria-hidden="true" />
+              <button type="button" onClick={() => onViewStateChange({ activeLayerId: layer.key })} className={`min-w-0 flex-1 truncate text-left text-[10px] ${isActive ? 'font-semibold text-slate-950' : visible ? 'font-medium text-slate-700' : 'text-slate-400'}`} aria-pressed={isActive}>
                 {layer.label}
               </button>
             </div>
@@ -137,11 +106,9 @@ export const BoardLayerPanel: React.FC<BoardLayerPanelProps> = ({ viewState, onV
         })}
       </div>
 
-      <div className="p-2 border-t border-slate-800">
-        <div className="text-[8px] text-slate-600 uppercase tracking-wider font-bold">
-          Active: {LAYER_DEFS.find(l => l.key === activeLayerId)?.label || 'Top Copper'}
-        </div>
+      <div className="border-t border-slate-200 bg-slate-50 px-2.5 py-2 text-[9px] text-slate-500">
+        Active · {LAYER_DEFS.find((layer) => layer.key === activeLayerId)?.label || 'Top Copper'}
       </div>
-    </div>
+    </section>
   );
 };

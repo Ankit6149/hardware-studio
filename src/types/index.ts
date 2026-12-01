@@ -1,6 +1,7 @@
 import { Node, Edge } from '@xyflow/react';
 import type { BlueprintPack, BlueprintPackStatusType } from '../lib/blueprintSheetTypes';
 import type { ElectronicComponentDefinition } from '../lib/components/componentLibrary';
+import type { EngineeringProvenance, SourceIdentity } from '../core/domain/provenance';
 
 export type NodeData = {
   name: string;
@@ -105,8 +106,8 @@ export interface PinMapItem {
   signalName: string;
   connectedBlock: string;
   mcuPin: string;
-  direction: 'Input' | 'Output' | 'Bidirectional' | 'Power' | 'Ground';
-  protocol: 'GPIO' | 'I2C' | 'SPI' | 'UART' | 'PWM' | 'ADC' | 'Touch' | 'Power' | 'Ground';
+  direction: 'Unknown' | 'Input' | 'Output' | 'Bidirectional' | 'Power' | 'Ground';
+  protocol: 'Unknown' | 'GPIO' | 'I2C' | 'SPI' | 'UART' | 'PWM' | 'ADC' | 'Touch' | 'Power' | 'Ground';
   voltage: string;
   notes: string;
 }
@@ -719,8 +720,10 @@ export interface Project {
 
   // Shared Product Graph
   requirements?: ProductRequirement[];
+  requirementsReconciliationSuppressions?: RequirementsReconciliationSuppression[];
   architectureNodes?: ProductArchitectureNode[];
   architectureConnections?: ProductArchitectureConnection[];
+  architectureReconciliationSuppressions?: ArchitectureReconciliationSuppression[];
   mechanicalObjects?: MechanicalObject[];
   mechanicalDimensions?: MechanicalDimension[];
   mechanicalBodies?: MechanicalBody[];
@@ -732,6 +735,7 @@ export interface Project {
   firmwareBuildRecords?: Record<string, unknown>[];
   validationTests?: ValidationTest[];
   validationRuns?: ValidationRun[];
+  validationReconciliationSuppressions?: ValidationReconciliationSuppression[];
   mcpProposals?: MCPProposal[];
   mcpAuditRecords?: MCPAuditRecord[];
 
@@ -822,6 +826,26 @@ export type FactoryFileStatus = {
 // SHARED PRODUCT GRAPH TYPINGS
 // ----------------------------------------------------
 
+export interface RequirementsReconciliationBaseline {
+  adoptionSessionId: string;
+  sourceContentHash: string;
+  adoptedAt: string;
+  canonicalSnapshot: Record<string, string | number | boolean | null | undefined>;
+  sourceSnapshot?: Record<string, string | number | boolean | null | undefined>;
+  sourcePresence?: 'present' | 'deleted';
+  resolution?: 'adopted' | 'keep-local' | 'take-source' | 'manual' | 'keep-after-source-delete';
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+
+export interface RequirementsReconciliationSuppression {
+  sourceIdentity: SourceIdentity;
+  sourceContentHash: string;
+  decision: 'reject-new-source';
+  reviewedAt: string;
+  reviewedBy: string;
+}
+
 export interface ProductRequirement {
   id: string;
   title: string;
@@ -837,6 +861,29 @@ export interface ProductRequirement {
   linkedTestIds: string[];
   risks: string[];
   notes?: string;
+  sourceIdentity?: SourceIdentity;
+  provenance?: EngineeringProvenance;
+  reconciliationBaseline?: RequirementsReconciliationBaseline;
+}
+
+export interface ArchitectureReconciliationBaseline {
+  adoptionSessionId: string;
+  sourceContentHash: string;
+  adoptedAt: string;
+  canonicalSnapshot: Record<string, string | number | boolean | null | undefined>;
+  sourceSnapshot?: Record<string, string | number | boolean | null | undefined>;
+  sourcePresence?: 'present' | 'deleted';
+  resolution?: 'adopted' | 'keep-local' | 'take-source' | 'manual' | 'keep-after-source-delete';
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+
+export interface ArchitectureReconciliationSuppression {
+  sourceIdentity: SourceIdentity;
+  sourceContentHash: string;
+  decision: 'reject-new-source';
+  reviewedAt: string;
+  reviewedBy: string;
 }
 
 export interface ProductArchitectureNode {
@@ -854,6 +901,9 @@ export interface ProductArchitectureNode {
   linkedFirmwareModuleIds: string[];
   linkedTestIds: string[];
   status: "MVP" | "Later" | "Future";
+  sourceIdentity?: SourceIdentity;
+  provenance?: EngineeringProvenance;
+  reconciliationBaseline?: ArchitectureReconciliationBaseline;
 }
 
 export interface ProductArchitectureConnection {
@@ -866,6 +916,9 @@ export interface ProductArchitectureConnection {
   voltage?: number;
   direction: "Forward" | "Bidirectional";
   notes?: string;
+  sourceIdentity?: SourceIdentity;
+  provenance?: EngineeringProvenance;
+  reconciliationBaseline?: ArchitectureReconciliationBaseline;
 }
 
 export interface MechanicalObject {
@@ -971,6 +1024,26 @@ export interface ValidationEvidence {
   notes?: string;
 }
 
+export interface ValidationReconciliationSuppression {
+  sourceIdentity: SourceIdentity;
+  sourceContentHash: string;
+  decision: 'reject-new-source';
+  reviewedAt: string;
+  reviewedBy: string;
+}
+
+export interface ValidationReconciliationBaseline {
+  adoptionSessionId: string;
+  sourceContentHash: string;
+  adoptedAt: string;
+  canonicalSnapshot: Record<string, string | number | boolean | null | undefined>;
+  sourceSnapshot?: Record<string, string | number | boolean | null | undefined>;
+  sourcePresence?: 'present' | 'deleted';
+  resolution?: 'adopted' | 'keep-local' | 'take-source' | 'manual' | 'keep-after-source-delete';
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+
 export interface ValidationTest {
   id: string;
   name: string;
@@ -988,6 +1061,9 @@ export interface ValidationTest {
   status?: "Not Started" | "In Progress" | "Passed" | "Failed" | "Blocked" | "Untested" | string;
   evidence: ValidationEvidence[];
   resultNotes?: string;
+  sourceIdentity?: SourceIdentity;
+  provenance?: EngineeringProvenance;
+  reconciliationBaseline?: ValidationReconciliationBaseline;
 }
 
 export interface EngineeringCommand<TBefore = unknown, TAfter = unknown> {

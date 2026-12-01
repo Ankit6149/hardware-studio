@@ -1,237 +1,171 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React from 'react';
 import {
   AlertTriangle,
   ArrowRight,
-  CheckCircle2,
-  CircleHelp,
-  EyeOff,
-  Link2,
-  Settings2,
-  Unlink,
+  Binary,
+  Box,
+  CircuitBoard,
+  FileCheck2,
+  Network,
+  Package,
+  TestTube2,
+  type LucideIcon,
 } from 'lucide-react';
-import { navigationDomains } from '../lib/navigationRegistry';
-import {
-  deriveGuidedWorkflowActions,
-  getHiddenDomainCount,
-  getWorkflowConnectionNotices,
-  getWorkflowProfile,
-  type WorkflowDomainId,
-  type WorkflowProjectSnapshot,
-} from '../lib/workflowProfiles';
+import { buildProjectHomeModel, type ProjectHomeArea } from '../lib/projectHome';
+import { storageHealthLabel } from '../lib/reliability';
 import { useProjectStore } from '../store/projectStore';
-import { useWorkflowPreferencesStore } from '../store/workflowPreferencesStore';
+import { useStorageHealthStore } from '../store/storageHealthStore';
 
-function arrayLength(value: unknown): number {
-  return Array.isArray(value) ? value.length : 0;
+const areaIcons: Record<ProjectHomeArea['id'], LucideIcon> = {
+  define: Network,
+  electronics: CircuitBoard,
+  mechanical: Box,
+  firmware: Binary,
+  validation: TestTube2,
+  release: Package,
+};
+
+function stateTone(state: ProjectHomeArea['state']): string {
+  if (state === 'Ready for review') return 'border-emerald-200 bg-emerald-50 text-emerald-800';
+  if (state === 'Evidence present') return 'border-slate-300 bg-slate-100 text-slate-700';
+  if (state === 'In progress') return 'border-amber-200 bg-amber-50 text-amber-800';
+  return 'border-slate-200 bg-white text-slate-500';
 }
-
-function stringValue(value: unknown, fallback: string): string {
-  return typeof value === 'string' && value.trim() ? value : fallback;
-}
-
-const domainById = new Map(
-  navigationDomains
-    .filter((domain) => domain.id !== 'overview')
-    .map((domain) => [domain.id as WorkflowDomainId, domain]),
-);
-
-const statusStyles = {
-  start: 'border-indigo-200 bg-indigo-50 text-indigo-800',
-  continue: 'border-sky-200 bg-sky-50 text-sky-800',
-  review: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-} as const;
 
 export const ProjectDashboard: React.FC = () => {
-  const store = useProjectStore();
-  const { projectName, description, setActiveView } = store;
-  const project = store as unknown as Record<string, unknown>;
-  const { enabledDomains, profileId, openSetup } = useWorkflowPreferencesStore();
-
-  const profile = getWorkflowProfile(profileId);
-  const hiddenDomainCount = getHiddenDomainCount(enabledDomains);
-
-  const snapshot = useMemo<WorkflowProjectSnapshot>(() => ({
-    requirements: arrayLength(project.requirements),
-    architectureNodes: Math.max(arrayLength(project.architectureNodes), arrayLength(project.nodes)),
-    risks: Math.max(arrayLength(project.productRisks), arrayLength(project.risks)),
-    mechanicalObjects: arrayLength(project.mechanicalObjects),
-    assemblyLayers: arrayLength(project.assemblyLayers),
-    components: arrayLength(project.boardComponents),
-    circuitBlocks: arrayLength(project.circuitBlocks),
-    nets: arrayLength(project.nets),
-    boards: arrayLength(project.boards),
-    traces: arrayLength(project.traces),
-    firmwareModules: arrayLength(project.firmwareModules),
-    firmwareStates: arrayLength(project.firmwareStates),
-    validationTests: arrayLength(project.validationTests),
-    validationRuns: arrayLength(project.validationRuns),
-    revisions: arrayLength(project.revisions),
-    factoryPackageStatus: stringValue(project.factoryPackageStatus, 'Draft'),
-  }), [project]);
-
-  const guidedActions = useMemo(
-    () => deriveGuidedWorkflowActions(enabledDomains, snapshot),
-    [enabledDomains, snapshot],
-  );
-  const connectionNotices = useMemo(
-    () => getWorkflowConnectionNotices(enabledDomains),
-    [enabledDomains],
-  );
-
-  const dataSummary = [
-    ['Requirements', snapshot.requirements],
-    ['Architecture', snapshot.architectureNodes],
-    ['Mechanical objects', snapshot.mechanicalObjects],
-    ['Components', snapshot.components],
-    ['Boards', snapshot.boards],
-    ['Firmware modules', snapshot.firmwareModules],
-    ['Validation tests', snapshot.validationTests],
-    ['Revisions', snapshot.revisions],
-  ] as const;
+  const project = useProjectStore();
+  const setActiveView = useProjectStore((state) => state.setActiveView);
+  const storageHealth = useStorageHealthStore((state) => state.health);
+  const model = buildProjectHomeModel(project);
+  const { nextAction, areas, attention, inventory } = model;
+  const storageNeedsAttention = ['failed', 'unavailable', 'memory-fallback'].includes(storageHealth.status);
 
   return (
-    <div className="h-full overflow-y-auto bg-slate-50 p-4 text-slate-900 sm:p-5 lg:p-6">
-      <div className="mx-auto max-w-7xl space-y-5">
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="grid gap-5 p-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:p-6">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-indigo-700">{profile.name}</span>
-                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-bold text-slate-600">{enabledDomains.length} domains visible</span>
-                {hiddenDomainCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-bold text-slate-600">
-                    <EyeOff className="h-3 w-3" aria-hidden="true" /> {hiddenDomainCount} hidden
-                  </span>
-                )}
-              </div>
-              <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">{projectName}</h1>
-              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">{description || 'Build only the parts of the product you need, while keeping shared engineering data connected when multiple domains are enabled.'}</p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {enabledDomains.map((domainId) => {
-                  const domain = domainById.get(domainId);
-                  return domain ? (
-                    <span key={domainId} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm">{domain.label}</span>
-                  ) : null;
-                })}
-                {enabledDomains.length === 0 && (
-                  <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800">Overview-only workflow</span>
-                )}
-              </div>
+    <div className="h-full overflow-y-auto bg-[#f7f5ef] px-4 py-5 text-slate-900 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-6xl">
+        <header className="border-b border-[#d8d2c7] pb-4">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Project home</p>
+          <div className="mt-1 flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between">
+            <div className="min-w-0">
+              <h1 className="truncate text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">{project.projectName}</h1>
+              <p className="mt-1 max-w-3xl text-[12px] leading-5 text-slate-500">
+                {project.description || 'One connected product from measurable intent to reviewed release evidence.'}
+              </p>
             </div>
+            <div className="flex shrink-0 items-center gap-1.5 text-[10px] text-slate-500">
+              <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Evidence drives state; counts are inventory only.</span>
+            </div>
+          </div>
+        </header>
 
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-              <div className="flex items-start gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-indigo-700 shadow-sm"><Settings2 className="h-4 w-4" aria-hidden="true" /></span>
-                <div>
-                  <h2 className="text-sm font-bold text-slate-950">Your studio adapts to the work</h2>
-                  <p className="mt-1 text-xs leading-5 text-slate-600">Hiding a domain changes navigation only. Existing project data remains untouched and can be shown again at any time.</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={openSetup}
-                className="mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-slate-950 px-3 text-sm font-semibold text-white hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2"
-              >
-                Configure workflow
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
+        {storageNeedsAttention && (
+          <section className="mt-4 flex items-start gap-3 border border-amber-300 bg-amber-50 px-4 py-3" aria-label="Project storage warning">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold text-amber-900">{storageHealthLabel(storageHealth)}</p>
+              <p className="mt-0.5 text-[10px] leading-4 text-amber-800">{[storageHealth.message, storageHealth.guidance].filter(Boolean).join(' ')}</p>
             </div>
+          </section>
+        )}
+
+        <section className="mt-4 border border-[#d7d1c6] bg-white" aria-labelledby="next-action-title">
+          <div className="p-5 sm:p-6">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">{nextAction.eyebrow}</p>
+            <h2 id="next-action-title" className="mt-2 max-w-4xl text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl">{nextAction.title}</h2>
+            <p className="mt-2 max-w-3xl text-[12px] leading-5 text-slate-600">{nextAction.detail}</p>
+            <button
+              type="button"
+              onClick={() => setActiveView(nextAction.viewId)}
+              className="mt-4 inline-flex min-h-9 items-center gap-2 bg-slate-950 px-3.5 text-[11px] font-semibold text-white hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2"
+            >
+              {nextAction.label}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
         </section>
 
-        <section aria-labelledby="next-actions-title">
-          <div>
-            <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-indigo-700">Guided next actions</p>
-            <h2 id="next-actions-title" className="mt-1 text-xl font-bold tracking-tight text-slate-950">What should happen next</h2>
-            <p className="mt-1 text-sm text-slate-600">One honest action per visible domain, derived from the project data that actually exists.</p>
-          </div>
-
-          {guidedActions.length > 0 ? (
-            <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {guidedActions.map((action) => {
-                const domain = domainById.get(action.domainId);
+        <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(300px,0.75fr)]">
+          <section className="border border-[#d7d1c6] bg-white" aria-labelledby="lifecycle-title">
+            <div className="border-b border-[#e0dbd1] px-4 py-3">
+              <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-400">Lifecycle</p>
+              <h2 id="lifecycle-title" className="mt-0.5 text-sm font-semibold text-slate-950">Product state</h2>
+            </div>
+            <div className="divide-y divide-[#ece7de]">
+              {areas.map((area) => {
+                const Icon = areaIcons[area.id];
                 return (
                   <button
-                    key={action.domainId}
+                    key={area.id}
                     type="button"
-                    onClick={() => setActiveView(action.viewId)}
-                    className="group rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                    onClick={() => setActiveView(area.viewId)}
+                    className="group grid w-full grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left hover:bg-[#fbfaf6] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-slate-400"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-500">{domain?.label ?? action.domainId}</p>
-                        <h3 className="mt-1 text-sm font-bold leading-5 text-slate-950">{action.title}</h3>
-                      </div>
-                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${statusStyles[action.status]}`}>{action.status}</span>
-                    </div>
-                    <p className="mt-2 text-xs leading-5 text-slate-600">{action.description}</p>
-                    <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                      <span className="text-[10px] font-semibold text-slate-500">{action.evidence}</span>
-                      <ArrowRight className="h-4 w-4 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-indigo-700" aria-hidden="true" />
-                    </div>
+                    <span className="grid h-7 w-7 place-items-center border border-[#d7d1c6] bg-[#f7f5ef] text-slate-500">
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-semibold text-slate-950">{area.label}</span>
+                        <span className={`border px-1.5 py-0.5 text-[8px] font-semibold ${stateTone(area.state)}`}>{area.state}</span>
+                      </span>
+                      <span className="mt-0.5 block text-[9px] leading-4 text-slate-500">{area.description}</span>
+                      <span className="mt-0.5 block truncate text-[8px] text-slate-400">{area.evidence}</span>
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-slate-600" aria-hidden="true" />
                   </button>
                 );
               })}
             </div>
-          ) : (
-            <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
-              <CheckCircle2 className="mx-auto h-6 w-6 text-slate-400" aria-hidden="true" />
-              <h3 className="mt-2 text-sm font-bold text-slate-900">Overview-only workspace</h3>
-              <p className="mt-1 text-xs leading-5 text-slate-500">Enable a domain to receive a guided next action. No project data has been deleted.</p>
-              <button type="button" onClick={openSetup} className="mt-4 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">Choose domains</button>
-            </div>
-          )}
-        </section>
-
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5" aria-labelledby="project-data-title">
-            <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">Current project data</p>
-              <h2 id="project-data-title" className="mt-1 text-lg font-bold text-slate-950">What already exists</h2>
-            </div>
-            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              {dataSummary.map(([label, count]) => (
-                <div key={label} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <p className="text-2xl font-bold tracking-tight text-slate-950">{count}</p>
-                  <p className="mt-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
-                </div>
-              ))}
-            </div>
-            <p className="mt-4 text-xs leading-5 text-slate-500">These counts come from canonical project state. Workflow preferences are stored separately and cannot erase these records.</p>
           </section>
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5" aria-labelledby="connection-notices-title">
-            <div className="flex items-center gap-2">
-              {connectionNotices.some((notice) => notice.tone === 'warning') ? <Unlink className="h-4 w-4 text-amber-700" aria-hidden="true" /> : <Link2 className="h-4 w-4 text-emerald-700" aria-hidden="true" />}
-              <h2 id="connection-notices-title" className="text-sm font-bold text-slate-950">Connected and standalone behavior</h2>
+          <section className="border border-[#d7d1c6] bg-white" aria-labelledby="attention-title">
+            <div className="border-b border-[#e0dbd1] px-4 py-3">
+              <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-400">Review queue</p>
+              <h2 id="attention-title" className="mt-0.5 text-sm font-semibold text-slate-950">Needs attention</h2>
             </div>
-
-            {connectionNotices.length > 0 ? (
-              <div className="mt-3 space-y-2">
-                {connectionNotices.map((notice) => (
-                  <div key={notice.id} className={`rounded-xl border p-3 ${notice.tone === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-950' : 'border-sky-200 bg-sky-50 text-sky-950'}`}>
-                    <div className="flex gap-2">
-                      {notice.tone === 'warning' ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> : <CircleHelp className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-                      <div>
-                        <p className="text-xs font-bold">{notice.title}</p>
-                        <p className="mt-1 text-xs leading-5 opacity-80">{notice.description}</p>
-                      </div>
-                    </div>
-                  </div>
+            {attention.length > 0 ? (
+              <div className="divide-y divide-[#ece7de]">
+                {attention.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveView(item.viewId)}
+                    className="group flex w-full items-start gap-2.5 px-4 py-3 text-left hover:bg-[#fbfaf6] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-slate-400"
+                  >
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[10px] font-semibold text-slate-900">{item.label}</span>
+                      <span className="mt-0.5 block text-[9px] leading-4 text-slate-500">{item.detail}</span>
+                    </span>
+                    <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-slate-600" aria-hidden="true" />
+                  </button>
                 ))}
               </div>
             ) : (
-              <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-950">
-                <div className="flex gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <p className="text-xs leading-5">The visible domains can share project context without a special standalone limitation. Workbench-specific engineering boundaries still apply.</p>
-                </div>
+              <div className="px-4 py-5">
+                <p className="text-[11px] font-semibold text-slate-900">No immediate blocker surfaced here.</p>
+                <p className="mt-1 text-[9px] leading-4 text-slate-500">This is not a release approval. Use Validation and Release for explicit evidence and gate review.</p>
               </div>
             )}
           </section>
         </div>
+
+        <section className="mt-4 border-t border-[#d8d2c7] pt-3" aria-label="Project inventory">
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[9px] text-slate-400">
+            <span>{inventory.requirements} requirements</span>
+            <span>{inventory.architecture} architecture items</span>
+            <span>{inventory.components} components</span>
+            <span>{inventory.nets} nets</span>
+            <span>{inventory.traces} traces</span>
+            <span>{inventory.mechanicalObjects} mechanical objects</span>
+            <span>{inventory.firmwareModules} firmware modules</span>
+            <span>{inventory.validationTests} tests</span>
+            <span>{inventory.validationRuns} runs</span>
+            <span>{inventory.revisions} revisions</span>
+          </div>
+        </section>
       </div>
     </div>
   );

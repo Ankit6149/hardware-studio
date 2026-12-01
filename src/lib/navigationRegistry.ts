@@ -1,12 +1,14 @@
-export type NavigationDomainId =
-  | 'overview'
-  | 'product'
-  | 'mechanical'
-  | 'electronics'
+export type NavigationWorkbenchId =
+  | 'home'
+  | 'requirements'
+  | 'architecture'
+  | 'components'
+  | 'schematic'
   | 'pcb'
+  | 'mechanical'
   | 'firmware'
   | 'validation'
-  | 'outputs';
+  | 'release';
 
 export type NavigationIconKey =
   | 'dashboard'
@@ -84,11 +86,12 @@ export interface NavigationItem {
   showVisualizer?: boolean;
 }
 
-export interface NavigationDomain {
-  id: NavigationDomainId;
+export interface NavigationWorkbench {
+  id: NavigationWorkbenchId;
   label: string;
   purpose: string;
-  items: readonly NavigationItem[];
+  icon: NavigationIconKey;
+  defaultView: string;
 }
 
 const item = (
@@ -110,135 +113,164 @@ const item = (
   showVisualizer: options.showVisualizer,
 });
 
-export const navigationDomains: readonly NavigationDomain[] = [
-  {
-    id: 'overview',
-    label: 'Overview',
-    purpose: 'Project health, progress, and release blockers.',
-    items: [
-      item('dashboard', 'Project Dashboard', 'See project health, next actions, and current blockers.', 'dashboard', 'dashboard', 'HOME'),
-      item('import-freeze', 'Import & Freeze', 'Import real BOM, CPL, and design files, verify them, and freeze a hash-pinned revision.', 'exports', 'import-freeze', 'REV'),
-      item('build-test-pack', 'Build, Test & Pack', 'Create builds and units against a frozen revision, record gated test evidence, and evaluate the factory pack.', 'factory-package', 'build-test-pack', 'BLD'),
-      item('bridge', 'Device Bridge', 'Build and flash real hardware through the local bridge and stamp each unit with its exact firmware hash.', 'firmware', 'bridge', 'DEV'),
-      item('builder', 'Builder Mode', 'Compose tested reference blocks into a real KiCad netlist and BOM, and generate a verified enclosure panel DXF.', 'components', 'builder', 'BLK'),
-      item('product-studio', 'Product Workspace', 'Open the connected Product Design, Requirements, and Architecture workbenches.', 'product', 'product-studio', 'WORK'),
-      item('readiness', 'Release Readiness', 'Review evidence, unresolved findings, and release blockers.', 'readiness', 'readiness', 'GATE'),
-    ],
-  },
-  {
-    id: 'product',
-    label: 'Product',
-    purpose: 'Explore product form, define intent, and connect it to engineering.',
-    items: [
-      item('product-design', 'Product Design', 'Create layered product concepts, references, dimensions, concept parts, and lightweight 3D previews.', 'product', 'product-studio', 'DESIGN'),
-      item('requirements', 'Requirements', 'Define measurable product needs and acceptance criteria.', 'requirements', 'product-studio', 'REQ'),
-      item('product-architecture', 'Product Architecture', 'Organize functions, interfaces, and system relationships.', 'architecture', 'product-studio', 'ARCH'),
-      item('risks-interfaces', 'Risks & Interfaces', 'Track product risks, assumptions, and cross-domain interfaces.', 'risk', 'product-studio', 'RISK'),
-      item(
-        'blueprint-editor',
-        'System Blueprint',
-        'Arrange early product blocks and inspect their connected properties.',
-        'blueprint',
-        'legacy-blueprint',
-        'MAP',
-        { layout: 'canvas', showVisualizer: true },
-      ),
-    ],
-  },
-  {
-    id: 'mechanical',
-    label: 'Mechanical',
-    purpose: 'Coordinate enclosure, layout, assembly, and clearances.',
-    items: [
-      item('mechanical-studio', 'Mechanical Studio', 'Create and inspect 2D mechanical layout objects.', 'mechanical', 'mechanical-canvas', '2D'),
-      item('assembly-stack', 'Assembly Stack', 'Review layers, materials, thicknesses, and assembly order.', 'assembly', 'mechanical-assembly', 'ASM'),
-    ],
-  },
-  {
-    id: 'electronics',
-    label: 'Electronics',
-    purpose: 'Define parts, connectivity, power, pins, and sourcing.',
-    items: [
-      item('component-library', 'Component Library', 'Find and inspect component definitions and representations.', 'components', 'component-library', 'LIB'),
-      item('schematic-editor', 'Schematic Editor', 'Place symbols and define electrical connectivity.', 'schematic', 'schematic-editor', 'SCH'),
-      item('power-tree', 'Power Tree', 'Estimate rail loads, duty cycles, and battery runtime.', 'power', 'power-budget', 'PWR'),
-      item('pin-map', 'Pin Map', 'Map product functions to component and controller pins.', 'pin-map', 'pin-map', 'PIN'),
-      item('bom', 'Bill of Materials', 'Review parts, quantities, sourcing data, and lifecycle notes.', 'bom', 'bom', 'BOM'),
-    ],
-  },
-  {
-    id: 'pcb',
-    label: 'PCB',
-    purpose: 'Configure boards, place footprints, route nets, and inspect rules.',
-    items: [
-      item('board-designer', 'Board Designer', 'Place footprints, route nets, and inspect board geometry.', 'board', 'board-designer', 'PCB'),
-      item('board-settings', 'Board Settings', 'Manage board definitions, outlines, dimensions, and notes.', 'layers', 'board-studio', 'SET'),
-      item('pcb-constraints', 'PCB Rules', 'Define trace, clearance, via, and manufacturing constraints.', 'rules', 'pcb-constraints', 'RULE'),
-      item('pcb-drc', 'Design Rule Check', 'Review current board-rule and connectivity findings.', 'drc', 'board-designer', 'DRC'),
-    ],
-  },
-  {
-    id: 'firmware',
-    label: 'Firmware',
-    purpose: 'Coordinate modules, behavior, hardware mappings, and source.',
-    items: [
-      item('firmware-studio', 'Firmware Modules', 'Define firmware responsibilities, dependencies, and tasks.', 'firmware', 'firmware-modules', 'MOD'),
-      item('state-machines', 'State Machines', 'Describe product modes, events, transitions, and actions.', 'state-machine', 'firmware-state-machine', 'STATE'),
-      item('hardware-mapping', 'Hardware Mapping', 'Link firmware functions to components, buses, and pins.', 'mapping', 'firmware-hardware-map', 'MAP'),
-      item('source-skeleton', 'Source Workspace', 'Inspect the current source-file and generated-code foundation.', 'source', 'firmware-source', 'SRC'),
-    ],
-  },
-  {
-    id: 'validation',
-    label: 'Validation',
-    purpose: 'Plan tests, capture results, and trace requirement coverage.',
-    items: [
-      item('validation-studio', 'Validation Studio', 'Create test definitions, procedures, measurements, and evidence.', 'validation', 'validation-tests', 'TEST'),
-      item('requirement-coverage', 'Requirement Coverage', 'See which requirements have linked validation work.', 'coverage', 'validation-coverage', 'COV'),
-      item('factory-qa', 'Factory QA', 'Review production-oriented checks and factory test records.', 'factory-qa', 'validation-factory-qa', 'QA'),
-    ],
-  },
-  {
-    id: 'outputs',
-    label: 'Outputs',
-    purpose: 'Review drawings, exports, versions, and release packages.',
-    items: [
-      item('blueprint-sheets', 'Blueprint Studio', 'Review generated engineering drawing sheets and annotations.', 'blueprint', 'blueprint-sheets', 'DRAW'),
-      item('exports', 'Export Center', 'Download project backups and clearly classified draft outputs.', 'exports', 'exports', 'OUT'),
-      item('factory-builder', 'Factory Package', 'Review draft manufacturing files, gaps, and checklist state.', 'factory-package', 'factory-builder', 'MFG'),
-      item('revisions', 'Revisions', 'Create and inspect named project snapshots.', 'revisions', 'revisions', 'REV'),
-      item('branches', 'Branches', 'Inspect experimental project branches and comparison foundations.', 'branches', 'revisions', 'BR'),
-      item('releases', 'Releases', 'Review candidate and release-record foundations and blockers.', 'releases', 'revisions', 'REL'),
-    ],
-  },
+const primaryItems = [
+  item('dashboard', 'Project Home', 'See project state, blockers, recent progress, and the next meaningful action.', 'dashboard', 'dashboard', 'HOME'),
+  item('requirements', 'Requirements', 'Define measurable product needs, constraints, and acceptance criteria.', 'requirements', 'product-studio', 'REQ'),
+  item('product-architecture', 'Architecture', 'Organize functions, devices, interfaces, and system relationships.', 'architecture', 'product-studio', 'ARCH'),
+  item('component-library', 'Components', 'Choose and inspect canonical component definitions before using them in a design.', 'components', 'component-library', 'PART'),
+  item('schematic-editor', 'Schematic', 'Place project components and define authoritative electrical connectivity.', 'schematic', 'schematic-editor', 'SCH'),
+  item('board-designer', 'PCB', 'Place canonical footprints, route explicit nets, and inspect physical board state.', 'board', 'board-designer', 'PCB'),
+  item('mechanical-studio', 'Mechanical', 'Create and inspect physical layout features, dimensions, enclosure intent, and 3D coordination.', 'mechanical', 'mechanical-canvas', 'MECH'),
+  item('firmware-studio', 'Firmware', 'Connect software behavior, source, and evidence to the exact hardware it controls.', 'firmware', 'firmware-modules', 'FW'),
+  item('validation-studio', 'Validate', 'Define tests, execute supported checks, capture evidence, and review coverage.', 'validation', 'validation-tests', 'TEST'),
+  item('readiness', 'Release', 'Review evidence, unresolved findings, exact outputs, revisions, and release blockers.', 'readiness', 'readiness', 'REL'),
+] as const;
+
+const contextualItems = [
+  item('power-budget', 'Power', 'Review power assumptions without creating a second electrical connectivity model.', 'power', 'power-budget', 'POWER'),
+  item('pin-map', 'Pin Map', 'Review hardware pin intent shared by Electronics and Firmware.', 'pin-map', 'pin-map', 'PINS'),
+  item('board-settings', 'Board Setup', 'Create or select the board and define explicit board geometry before layout.', 'layers', 'board-studio', 'BOARD'),
+  item('pcb-constraints', 'Rules', 'Review physical board constraints and design rules in PCB context.', 'rules', 'pcb-constraints', 'RULES'),
+  item('pcb-drc', 'DRC', 'Inspect current PCB rule and connectivity findings without leaving the PCB context.', 'drc', 'board-designer', 'DRC'),
+  item('bom', 'BOM', 'Review sourcing identity, quantities, lifecycle information, and canonical component linkage.', 'bom', 'bom', 'BOM'),
+  item('assembly-stack', 'Assembly', 'Review layers, materials, thicknesses, fastening, and assembly order.', 'assembly', 'mechanical-assembly', 'ASM'),
+  item('state-machines', 'State Machine', 'Edit firmware behavior as a contextual Firmware work surface.', 'state-machine', 'firmware-state-machine', 'STATE'),
+  item('hardware-mapping', 'Hardware Map', 'Link firmware functions to canonical components, buses, pins, and nets.', 'mapping', 'firmware-hardware-map', 'MAP'),
+  item('source-skeleton', 'Source', 'Edit project source files and explicitly generated workspace files.', 'source', 'firmware-source', 'SRC'),
+  item('firmware-evidence', 'Build & Device Evidence', 'Review recorded build and device evidence without presenting metadata as an executed build.', 'validation', 'firmware-modules', 'EVID'),
+  item('requirement-coverage', 'Coverage', 'See which requirements have linked validation work and which remain unresolved.', 'coverage', 'validation-coverage', 'COV'),
+  item('factory-qa', 'Factory QA', 'Author and review factory-quality validation in the Validation context.', 'factory-qa', 'validation-factory-qa', 'QA'),
+  item('exports', 'Outputs', 'Download project backups and clearly classified supported draft outputs.', 'exports', 'exports', 'OUT'),
+  item('revisions', 'Revisions', 'Create snapshots and inspect controlled revision and release records.', 'revisions', 'revisions', 'REV'),
+  item('blueprint-sheets', 'Drawing Sheets', 'Review engineering drawing sheets as a Release output tool.', 'blueprint', 'blueprint-sheets', 'DRAW'),
+  item('factory-builder', 'Factory Package', 'Prepare a reviewable factory package from explicit project evidence.', 'factory-package', 'factory-builder', 'PKG'),
+  item('import-freeze', 'Import & Freeze', 'Import real KiCad, CAD, and supplier files, verify them, and freeze a hash-pinned revision in the product record.', 'exports', 'import-freeze', 'IMP'),
+  item('build-test-pack', 'Build, Test & Pack', 'Record builds, units, firmware stamps, and gated test evidence against a frozen revision, then evaluate the factory pack.', 'factory-package', 'build-test-pack', 'BLD'),
+  item('bridge', 'Device Bridge', 'Build and flash real hardware through the authenticated local bridge and stamp each unit with its exact firmware hash.', 'firmware', 'bridge', 'DEV'),
+  item('builder', 'Builder Mode', 'Compose tested ESP32-C3 reference blocks into a real KiCad netlist, BOM, enclosure DXF, and firmware skeleton.', 'components', 'builder', 'BLK'),
 ] as const;
 
 /**
- * Compatibility-only IDs that may still exist in templates, imports, or saved local projects.
- * They are deliberately explicit so an unknown ID never falls through to an unrelated canvas.
+ * Major product work surfaces. These are intentionally views of one product rather
+ * than a permanent taxonomy of every Hardware Studio feature.
  */
-export const compatibleNavigationItems: readonly NavigationItem[] = [
-  item('master', 'System Blueprint', 'Legacy default view used by older local projects.', 'blueprint', 'legacy-blueprint', 'MAP', {
-    layout: 'canvas',
-    showVisualizer: true,
-  }),
-  item('dossier', 'System Blueprint', 'Legacy dossier view retained only for safe project loading.', 'blueprint', 'legacy-blueprint', 'MAP', {
-    layout: 'canvas',
-    showVisualizer: true,
-  }),
-  item('electronics', 'Product Workspace', 'Legacy product-electronics section retained for safe project loading.', 'product', 'product-studio', 'WORK'),
-  item('power-budget', 'Power Tree', 'Legacy power-budget ID retained for safe project loading.', 'power', 'power-budget', 'PWR'),
-  item('board-studio', 'Board Settings', 'Legacy board-studio ID retained for safe project loading.', 'layers', 'board-studio', 'SET'),
-  item('board-components', 'Board Settings', 'Legacy board-components ID retained for safe project loading.', 'layers', 'board-studio', 'SET'),
+export const workbenchTabs: readonly NavigationWorkbench[] = [
+  { id: 'home', label: 'Home', purpose: 'Project state and next meaningful action.', icon: 'dashboard', defaultView: 'dashboard' },
+  { id: 'requirements', label: 'Requirements', purpose: 'Measurable product intent and acceptance criteria.', icon: 'requirements', defaultView: 'requirements' },
+  { id: 'architecture', label: 'Architecture', purpose: 'Functions, devices, interfaces, and system relationships.', icon: 'architecture', defaultView: 'product-architecture' },
+  { id: 'components', label: 'Components', purpose: 'Canonical part identity and reusable representations.', icon: 'components', defaultView: 'component-library' },
+  { id: 'schematic', label: 'Schematic', purpose: 'Authoritative electrical connectivity.', icon: 'schematic', defaultView: 'schematic-editor' },
+  { id: 'pcb', label: 'PCB', purpose: 'Board geometry, placement, routing, rules, and sourcing context.', icon: 'board', defaultView: 'board-designer' },
+  { id: 'mechanical', label: 'Mechanical', purpose: 'Physical design, assembly, and 3D coordination.', icon: 'mechanical', defaultView: 'mechanical-studio' },
+  { id: 'firmware', label: 'Firmware', purpose: 'Behavior, source, hardware mapping, build, and device evidence.', icon: 'firmware', defaultView: 'firmware-studio' },
+  { id: 'validation', label: 'Validate', purpose: 'Test definitions, evidence, execution, and coverage.', icon: 'validation', defaultView: 'validation-studio' },
+  { id: 'release', label: 'Release', purpose: 'Readiness, outputs, revisions, packages, and controlled handoff.', icon: 'readiness', defaultView: 'readiness' },
 ] as const;
 
-export const visibleNavigationItems: readonly NavigationItem[] = navigationDomains.flatMap((domain) => domain.items);
-export const allNavigationItems: readonly NavigationItem[] = [...visibleNavigationItems, ...compatibleNavigationItems];
+const contextualItemsByWorkbench: Readonly<Record<NavigationWorkbenchId, readonly NavigationItem[]>> = {
+  home: contextualItems.filter((candidate) => ['builder', 'import-freeze'].includes(candidate.id)),
+  requirements: [],
+  architecture: [],
+  components: [],
+  schematic: contextualItems.filter((candidate) => ['power-budget', 'pin-map'].includes(candidate.id)),
+  pcb: contextualItems.filter((candidate) => ['board-settings', 'pcb-constraints', 'pcb-drc', 'bom'].includes(candidate.id)),
+  mechanical: contextualItems.filter((candidate) => candidate.id === 'assembly-stack'),
+  firmware: contextualItems.filter((candidate) => ['state-machines', 'hardware-mapping', 'source-skeleton', 'firmware-evidence', 'bridge'].includes(candidate.id)),
+  validation: contextualItems.filter((candidate) => ['requirement-coverage', 'factory-qa', 'build-test-pack'].includes(candidate.id)),
+  release: contextualItems.filter((candidate) => ['exports', 'revisions', 'blueprint-sheets', 'factory-builder'].includes(candidate.id)),
+};
+
+/**
+ * Compatibility-only IDs are accepted for old projects, imports, and deep links.
+ * They never appear as primary workbench tabs or contextual tools unless explicitly
+ * represented above.
+ */
+export const compatibleNavigationItems: readonly NavigationItem[] = [
+  item('product-design', 'Product Design', 'Experimental concept-design workbench retained while repository convergence is completed.', 'product', 'product-studio', 'EXP'),
+  item('product-studio', 'Product Design', 'Legacy product overview shortcut retained for safe project loading.', 'product', 'product-studio', 'LEG'),
+  item('risks-interfaces', 'Architecture', 'Legacy architecture shortcut retained for safe project loading.', 'risk', 'product-studio', 'LEG'),
+  item('blueprint-editor', 'System Blueprint', 'Legacy architecture canvas retained for safe project loading.', 'blueprint', 'legacy-blueprint', 'LEG', { layout: 'canvas', showVisualizer: true }),
+  item('master', 'System Blueprint', 'Legacy default view used by older local projects.', 'blueprint', 'legacy-blueprint', 'LEG', { layout: 'canvas', showVisualizer: true }),
+  item('dossier', 'System Blueprint', 'Legacy dossier view retained only for safe project loading.', 'blueprint', 'legacy-blueprint', 'LEG', { layout: 'canvas', showVisualizer: true }),
+  item('electronics', 'Electronics', 'Legacy Electronics shortcut retained for safe project loading.', 'components', 'component-library', 'LEG'),
+  item('power-tree', 'Power', 'Legacy power shortcut retained for safe project loading.', 'power', 'power-budget', 'LEG'),
+  item('board-studio', 'Board Setup', 'Legacy board-studio ID retained for safe project loading.', 'layers', 'board-studio', 'LEG'),
+  item('board-components', 'Board Setup', 'Legacy board-components ID retained for safe project loading.', 'layers', 'board-studio', 'LEG'),
+  item('branches', 'Revisions', 'Legacy branches route retained for safe project loading.', 'branches', 'revisions', 'LEG'),
+  item('releases', 'Revisions', 'Legacy releases route retained for safe project loading.', 'releases', 'revisions', 'LEG'),
+] as const;
+
+export const primaryNavigationItems: readonly NavigationItem[] = primaryItems;
+/** @deprecated Use primaryNavigationItems. Kept during compatibility migration. */
+export const visibleNavigationItems: readonly NavigationItem[] = primaryNavigationItems;
+
+export const allNavigationItems: readonly NavigationItem[] = [
+  ...primaryNavigationItems,
+  ...contextualItems,
+  ...compatibleNavigationItems,
+];
 
 const navigationItemById = new Map(allNavigationItems.map((navigationItem) => [navigationItem.id, navigationItem]));
+const workbenchById = new Map(workbenchTabs.map((workbench) => [workbench.id, workbench]));
+
+const workbenchByViewId: Readonly<Record<string, NavigationWorkbenchId>> = {
+  dashboard: 'home',
+  requirements: 'requirements',
+  'product-architecture': 'architecture',
+  'product-design': 'architecture',
+  'product-studio': 'architecture',
+  'risks-interfaces': 'architecture',
+  'blueprint-editor': 'architecture',
+  master: 'architecture',
+  dossier: 'architecture',
+  'component-library': 'components',
+  electronics: 'components',
+  'schematic-editor': 'schematic',
+  'power-tree': 'schematic',
+  'power-budget': 'schematic',
+  'pin-map': 'schematic',
+  'board-designer': 'pcb',
+  'board-settings': 'pcb',
+  'board-studio': 'pcb',
+  'board-components': 'pcb',
+  'pcb-constraints': 'pcb',
+  'pcb-drc': 'pcb',
+  bom: 'pcb',
+  'mechanical-studio': 'mechanical',
+  'assembly-stack': 'mechanical',
+  'firmware-studio': 'firmware',
+  'state-machines': 'firmware',
+  'hardware-mapping': 'firmware',
+  'source-skeleton': 'firmware',
+  'firmware-evidence': 'firmware',
+  'validation-studio': 'validation',
+  'requirement-coverage': 'validation',
+  'factory-qa': 'validation',
+  readiness: 'release',
+  exports: 'release',
+  revisions: 'release',
+  'blueprint-sheets': 'release',
+  'factory-builder': 'release',
+  branches: 'release',
+  releases: 'release',
+  'import-freeze': 'home',
+  builder: 'home',
+  'build-test-pack': 'validation',
+  bridge: 'firmware',
+};
 
 export function getNavigationItem(viewId: string): NavigationItem | undefined {
   return navigationItemById.get(viewId);
+}
+
+export function getWorkbenchForView(viewId: string): NavigationWorkbench | undefined {
+  const workbenchId = workbenchByViewId[viewId];
+  return workbenchId ? workbenchById.get(workbenchId) : undefined;
+}
+
+export function getContextualNavigationItemsForView(viewId: string): readonly NavigationItem[] {
+  const workbench = getWorkbenchForView(viewId);
+  return workbench ? contextualItemsByWorkbench[workbench.id] : [];
 }
 
 export function isCanvasNavigationItem(navigationItem: NavigationItem | undefined): boolean {
