@@ -44,6 +44,7 @@ export type NavigationIconKey =
 
 export type NavigationSurface =
   | 'dashboard'
+  | 'create'
   | 'import-freeze'
   | 'build-test-pack'
   | 'bridge'
@@ -148,6 +149,7 @@ const contextualItems = [
   item('build-test-pack', 'Build, Test & Pack', 'Record builds, units, firmware stamps, and gated test evidence against a frozen revision, then evaluate the factory pack.', 'factory-package', 'build-test-pack', 'BLD'),
   item('bridge', 'Device Bridge', 'Build and flash real hardware through the authenticated local bridge and stamp each unit with its exact firmware hash.', 'firmware', 'bridge', 'DEV'),
   item('builder', 'Builder Mode', 'Compose tested ESP32-C3 reference blocks into a real KiCad netlist, BOM, enclosure DXF, and firmware skeleton.', 'components', 'builder', 'BLK'),
+  item('create', 'Create', 'Build a real product here from working templates and verified blocks; netlist, BOM, enclosure, and firmware generate live.', 'components', 'create', 'NEW'),
 ] as const;
 
 /**
@@ -168,7 +170,7 @@ export const workbenchTabs: readonly NavigationWorkbench[] = [
 ] as const;
 
 const contextualItemsByWorkbench: Readonly<Record<NavigationWorkbenchId, readonly NavigationItem[]>> = {
-  home: contextualItems.filter((candidate) => ['builder', 'import-freeze'].includes(candidate.id)),
+  home: contextualItems.filter((candidate) => ['create', 'builder', 'import-freeze'].includes(candidate.id)),
   requirements: [],
   architecture: [],
   components: [],
@@ -215,6 +217,7 @@ const workbenchById = new Map(workbenchTabs.map((workbench) => [workbench.id, wo
 
 const workbenchByViewId: Readonly<Record<string, NavigationWorkbenchId>> = {
   dashboard: 'home',
+  create: 'home',
   requirements: 'requirements',
   'product-architecture': 'architecture',
   'product-design': 'architecture',

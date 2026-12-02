@@ -28,6 +28,7 @@ const canonicalPathByViewId: Readonly<Record<string, string>> = {
   revisions: '/studio/release/revisions',
   'blueprint-sheets': '/studio/release/drawings',
   'factory-builder': '/studio/release/factory-package',
+  create: '/studio/create',
   'import-freeze': '/studio/import',
   'build-test-pack': '/studio/build-test-pack',
   bridge: '/studio/bridge',

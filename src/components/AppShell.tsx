@@ -23,6 +23,7 @@ import { UnifiedValidationWorkbench } from './studio/UnifiedValidationWorkbench'
 import { UnifiedMechanicalWorkbench } from './studio/UnifiedWorkbenchAdapters';
 import { ElectronicsWorkspace, ELECTRONICS_WORKSPACE_VIEW_IDS } from './studio/ElectronicsWorkspace';
 import { UnifiedReleaseWorkbench } from './release/UnifiedReleaseWorkbench';
+import { CreateWorkbench } from './studio/CreateWorkbench';
 import { ImportFreezeWorkbench } from './studio/ImportFreezeWorkbench';
 import { BuildTestPackWorkbench } from './studio/BuildTestPackWorkbench';
 import { BridgeWorkbench } from './studio/BridgeWorkbench';
@@ -36,6 +37,7 @@ function renderSurface(surface: NavigationSurface, viewId: string): React.ReactN
 
   switch (surface) {
     case 'dashboard': return <ProjectDashboard />;
+    case 'create': return <CreateWorkbench />;
     case 'import-freeze': return <ImportFreezeWorkbench />;
     case 'build-test-pack': return <BuildTestPackWorkbench />;
     case 'bridge': return <BridgeWorkbench />;

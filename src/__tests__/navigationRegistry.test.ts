@@ -72,6 +72,7 @@ describe('navigation registry', () => {
     expect(getContextualNavigationItemsForView('dashboard').map((item) => item.id)).toEqual([
       'import-freeze',
       'builder',
+      'create',
     ]);
     expect(getContextualNavigationItemsForView('readiness').map((item) => item.id)).toEqual([
       'exports',

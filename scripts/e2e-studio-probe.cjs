@@ -99,6 +99,13 @@ async function main() {
       await shot('hs-studio-frozen.png');
     }
 
+    // 2c) Create front door: pick the USB light template, operation is audited.
+    await send('Page.navigate', { url: `${BASE}/studio/create` });
+    await waitText('Create a product', 'create-route');
+    await evalText("[...document.querySelectorAll('button')].find((x) => x.textContent.includes('USB light')).click(); true");
+    await waitText('Loaded template (4 blocks', 'create-template-audit');
+    await shot('hs-studio-create.png');
+
     // 3) Builder route hydrates with compose + firmware status.
     await send('Page.navigate', { url: `${BASE}/studio/builder` });
     await waitText('Builder Mode', 'builder-route');
