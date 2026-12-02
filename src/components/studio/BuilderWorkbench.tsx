@@ -12,6 +12,7 @@ import { runErc } from '../../checks/erc';
 import { sha256Hex } from '../../record/index';
 import { useRecordStore } from '../../store/recordStore';
 import { useDesignStore } from '../../store/designStore';
+import { WiringCanvas } from './WiringCanvas';
 
 const inputCls =
   'mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:opacity-60';
@@ -172,7 +173,16 @@ export const BuilderWorkbench: React.FC = () => {
                 ))}
               </ul>
               <div className="mt-4">
-                <p className="text-sm font-medium text-slate-800">Signal wires (endpoint → endpoint)</p>
+                <p className="text-sm font-medium text-slate-800">Wire it visually</p>
+                <div className="mt-2">
+                  <WiringCanvas
+                    endpoints={composed.endpoints}
+                    wires={wires}
+                    onConnect={(from, to) => dispatch({ type: 'design.connect', from, to })}
+                    onDisconnect={(from, to) => dispatch({ type: 'design.disconnect', from, to })}
+                  />
+                </div>
+                <p className="mt-4 text-sm font-medium text-slate-800">Or type endpoints</p>
                 <datalist id="builder-endpoints">
                   {composed.endpoints.map((ep) => (<option key={ep} value={ep} />))}
                 </datalist>

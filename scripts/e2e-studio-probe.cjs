@@ -112,6 +112,24 @@ async function main() {
     await waitText('Firmware', 'builder-firmware-badge');
     await shot('hs-studio-builder.png');
 
+    // 3b) Visual wiring: click two real pins on the canvas, wire must connect.
+    const clickPin = (pattern) => evalText(`(() => {
+      const opts = [...document.querySelectorAll('#builder-endpoints option')].map((o) => o.value);
+      const ep = opts.find((v) => ${pattern}.test(v));
+      if (!ep) return 'endpoint-missing';
+      const el = [...document.querySelectorAll('circle[role="button"]')]
+        .find((c) => (c.getAttribute('aria-label') || '').includes(ep));
+      if (!el) return 'pin-missing:' + ep;
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      return ep;
+    })()`);
+    const fromPin = await clickPin('/^U\\d+\\.9$/');
+    await sleep(700);
+    const toPin = await clickPin('/^R\\d+\\.1$/');
+    console.log(`VISUAL-WIRE: clicked:${fromPin}->${toPin}`);
+    await waitText('wire(s) connected', 'visual-wire-connected');
+    await shot('hs-studio-wired.png');
+
     // 4) Lifecycle rail + inspector are present in the shell.
     const body = await evalText('document.body.innerText');
     for (const k of ['Freeze', 'Flash', 'Release', 'Record']) {
