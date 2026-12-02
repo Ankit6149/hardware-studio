@@ -68,8 +68,30 @@ function IssueList({ title, issues }: { title: string; issues: ImportIssue[] }):
   );
 }
 
+const SAMPLE_BOM = [
+  'Reference,Value,Footprint,qty,MPN,Description',
+  '"R1,R2",10k,Resistor_SMD:R_0402,2,RC0402FR-0710KL,Chip resistor',
+  'U1,ESP32-C3-WROOM-02,RF_Module:ESP32-C3-WROOM-02,1,ESP32-C3-WROOM-02,WiFi module',
+  'C1,100n,Capacitor_SMD:C_0402,1,CL05A104KA5NNNC,Decoupling',
+].join('\n');
+
+const SAMPLE_CPL = [
+  'Designator,Val,Package,Mid X,Mid Y,Rotation,Layer',
+  'R1,10k,R_0402,10.0,20.0,0,top',
+  'R2,10k,R_0402,12.0,20.0,0,top',
+  'U1,ESP32-C3-WROOM-02,ESP32-C3-WROOM-02,30.0,30.0,90,top',
+  'C1,100n,C_0402,14.0,20.0,0,top',
+].join('\n');
+
+function fileListOf(file: File): FileList {
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  return dt.files;
+}
+
 export const ImportFreezeWorkbench: React.FC = () => {
   const projectId = useProjectStore((s) => s.id);
+  const setActiveView = useProjectStore((s) => s.setActiveView);
   const projectName = useProjectStore((s) => s.projectName);
   const [bomResult, setBomResult] = useState<BomImportResult | null>(null);
   const [cplResult, setCplResult] = useState<CplImportResult | null>(null);
@@ -257,7 +279,44 @@ export const ImportFreezeWorkbench: React.FC = () => {
     }
   };
 
+  const [dragging, setDragging] = useState(false);
+  const [routedNote, setRoutedNote] = useState<string | null>(null);
+  const dropInputRef = useRef<HTMLInputElement | null>(null);
+
+  // One entry point: drop anything; each file is routed by name + CSV header.
+  const routeFiles = async (list: FileList | null): Promise<void> => {
+    if (!list || list.length === 0) return;
+    const routed: string[] = [];
+    for (const file of Array.from(list)) {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.csv')) {
+        const header = (await file.text()).split(/\r?\n/, 1)[0].toLowerCase();
+        if (/mid x|mid_x|posx|refx/.test(header) || /pos|cpl|pick/.test(lower)) {
+          routed.push(`${file.name} → CPL`);
+          await onCplFile(fileListOf(file));
+        } else if (/lcsc|supplier|jlc/.test(header) || /supplier|jlc|lcsc/.test(lower)) {
+          routed.push(`${file.name} → Supplier BOM`);
+          await onSupplierFile(fileListOf(file));
+        } else {
+          routed.push(`${file.name} → BOM`);
+          await onBomFile(fileListOf(file));
+        }
+      } else {
+        routed.push(`${file.name} → design file`);
+        await addFiles(fileListOf(file));
+      }
+    }
+    setRoutedNote(routed.join(' · '));
+  };
+
+  const onLoadDemo = async (): Promise<void> => {
+    setRoutedNote('Sample files loaded — labelled sample-, parsed by the same pipeline as your files.');
+    await onBomFile(fileListOf(new File([SAMPLE_BOM], 'sample-bom.csv', { type: 'text/csv' })));
+    await onCplFile(fileListOf(new File([SAMPLE_CPL], 'sample-pos.csv', { type: 'text/csv' })));
+  };
+
   const nothingLoaded = !bomResult && !cplResult && files.length === 0;
+  const stepState = (done: boolean): string => (done ? 'text-emerald-700' : 'text-slate-500');
 
   return (
     <section className="min-h-0 flex-1 overflow-y-auto bg-slate-50 px-4 py-4">
@@ -278,11 +337,60 @@ export const ImportFreezeWorkbench: React.FC = () => {
           <p role="alert" className="mt-3 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{readError}</p>
         ) : null}
 
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader><CardTitle>1 · Import files</CardTitle></CardHeader>
-            <CardContent>
-              <div className="space-y-3 text-sm">
+        <ol className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium" aria-label="Freeze steps">
+          <li className={stepState(bomResult !== null)}>1. Drop files</li>
+          <li aria-hidden className="text-slate-400">→</li>
+          <li className={stepState(bomResult?.ok === true && freezeBlockers.length === 0)}>2. Checks pass</li>
+          <li aria-hidden className="text-slate-400">→</li>
+          <li className={stepState(frozen.length > 0)}>3. Freeze</li>
+          <li aria-hidden className="text-slate-400">→</li>
+          <li>
+            <button
+              type="button"
+              disabled={frozen.length === 0}
+              onClick={() => setActiveView('build-test-pack')}
+              className="font-medium text-slate-900 underline decoration-slate-400 underline-offset-4 disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline"
+            >
+              4. Build, test &amp; pack
+            </button>
+          </li>
+        </ol>
+
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Drop design files here, or activate to choose files"
+          onClick={() => dropInputRef.current?.click()}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dropInputRef.current?.click(); } }}
+          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => { e.preventDefault(); setDragging(false); void routeFiles(e.dataTransfer.files); }}
+          className={`mt-4 cursor-pointer border border-dashed px-4 py-8 text-center transition-colors focus:outline-none focus:ring-2 focus:ring-slate-500 ${dragging ? 'border-slate-900 bg-slate-100' : 'border-slate-300 bg-white hover:border-slate-500'}`}
+        >
+          <FileUp className="mx-auto h-7 w-7 text-slate-500" aria-hidden="true" />
+          <p className="mt-2 text-sm font-semibold text-slate-900">Drop your files here — BOM, CPL, Gerber, STEP, netlist, anything</p>
+          <p className="mt-1 text-xs leading-5 text-slate-600">Each file is detected, parsed, and checked automatically. Or click to choose files.</p>
+          <input
+            ref={dropInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            disabled={busy}
+            onChange={(e) => { void routeFiles(e.target.files); e.target.value = ''; }}
+          />
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <Button disabled={busy} onClick={() => void onLoadDemo()}>Try with sample files</Button>
+          {routedNote ? <p aria-live="polite" className="text-xs leading-5 text-slate-700">{routedNote}</p> : null}
+        </div>
+
+        <div className="mt-8 grid gap-10 lg:grid-cols-2">
+          <section aria-label="Import results">
+            <h2 className="border-b border-slate-900 pb-2 text-sm font-semibold tracking-[-0.01em] text-slate-950">Checks</h2>
+            <div className="pt-3">
+              <details className="text-sm">
+                <summary className="cursor-pointer text-xs font-medium text-slate-600">Import one file type at a time instead</summary>
+              <div className="mt-2 space-y-3 text-sm">
                 <label className="block">
                   <span className="font-medium text-slate-800">BOM CSV (KiCad export)</span>
                   <input type="file" accept=".csv,text/csv" disabled={busy} className="mt-1 block w-full text-xs disabled:opacity-60" onChange={(e) => void onBomFile(e.target.files)} />
@@ -300,6 +408,7 @@ export const ImportFreezeWorkbench: React.FC = () => {
                   <input type="file" multiple disabled={busy} className="mt-1 block w-full text-xs disabled:opacity-60" onChange={(e) => void addFiles(e.target.files)} />
                 </label>
               </div>
+              </details>
               {nothingLoaded ? (
                 <EmptyState
                   icon={<FileUp className="h-8 w-8 text-slate-400" />}
@@ -350,12 +459,11 @@ export const ImportFreezeWorkbench: React.FC = () => {
                   ) : null}
                 </div>
               ) : null}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle>2 · Pinned files &amp; freeze</CardTitle></CardHeader>
-            <CardContent>
+            </div>
+          </section>
+          <section aria-label="Pinned files and freeze">
+            <h2 className="border-b border-slate-900 pb-2 text-sm font-semibold tracking-[-0.01em] text-slate-950">Pinned files &amp; freeze</h2>
+            <div className="pt-3">
               {files.length === 0 ? (
                 <p className="text-sm text-slate-600">No design files pinned yet.</p>
               ) : (
@@ -415,8 +523,8 @@ export const ImportFreezeWorkbench: React.FC = () => {
                   ))}
                 </ul>
               ) : null}
-            </CardContent>
-          </Card>
+            </div>
+          </section>
         </div>
 
         {netlistInfos.length > 0 || stlInfos.length > 0 || boardInfos.length > 0 || dxfInfos.length > 0 ? (
