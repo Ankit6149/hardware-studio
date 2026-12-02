@@ -11,6 +11,7 @@ import { parseKiCadNetlist, parseDxf } from '../../import/index';
 import { runErc } from '../../checks/erc';
 import { sha256Hex } from '../../record/index';
 import { useRecordStore } from '../../store/recordStore';
+import { useDesignStore } from '../../store/designStore';
 
 const inputCls =
   'mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-slate-500 disabled:opacity-60';
@@ -32,10 +33,13 @@ export const BuilderWorkbench: React.FC = () => {
     if (!loaded) init();
   }, [loaded, init]);
 
-  const [selected, setSelected] = useState<string[]>([
-    'usb-c-5v-input', 'ldo-3v3', 'esp32c3-core', 'led-gpio', 'button-gpio',
-  ]);
-  const [wires, setWires] = useState<{ from: string; to: string }[]>([]);
+  const design = useDesignStore((s) => s.design);
+  const dispatch = useDesignStore((s) => s.dispatch);
+  const undoDesign = useDesignStore((s) => s.undo);
+  const lastResult = useDesignStore((s) => s.lastResult);
+  const selected = design.blockIds;
+  const [draftWires, setDraftWires] = useState<{ from: string; to: string }[]>([]);
+  const wires = design.wires;
   const [panelW, setPanelW] = useState('70');
   const [panelH, setPanelH] = useState('50');
   const [cornerR, setCornerR] = useState('3');
@@ -45,18 +49,23 @@ export const BuilderWorkbench: React.FC = () => {
   const [dxfError, setDxfError] = useState<string | null>(null);
   const [pinMessage, setPinMessage] = useState<string | null>(null);
 
-  const composed = useMemo(
-    () => compose(selected, wires.filter((w) => w.from !== '' && w.to !== '')),
-    [selected, wires],
-  );
+  const composed = useMemo(() => compose(selected, wires), [selected, wires]);
   const firmware = useMemo(() => generateFirmwareProject(composed), [composed]);
   const erc = useMemo(() => {
     if (composed.netlistText === '') return null;
     return runErc(parseKiCadNetlist(composed.netlistText));
   }, [composed]);
 
-  const toggle = (id: string): void =>
-    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggle = (id: string): void => {
+    dispatch(selected.includes(id)
+      ? { type: 'design.removeBlock', blockId: id }
+      : { type: 'design.addBlock', blockId: id });
+  };
+  const connectDraft = (index: number): void => {
+    const draft = draftWires[index];
+    const result = dispatch({ type: 'design.connect', from: draft.from.trim(), to: draft.to.trim() });
+    if (result.ok) setDraftWires((prev) => prev.filter((_, j) => j !== index));
+  };
 
   const bomCsv = (): string => {
     const esc = (v: string): string => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
@@ -70,6 +79,13 @@ export const BuilderWorkbench: React.FC = () => {
 
   const onGenerateDxf = (): void => {
     setDxfError(null);
+    dispatch({
+      type: 'design.setPanel',
+      panel: {
+        widthMm: Number(panelW), heightMm: Number(panelH),
+        cornerRadiusMm: Number(cornerR) || 0, usbCutout: withUsb, screwHoles: withScrews,
+      },
+    });
     try {
       const w = Number(panelW);
       const h = Number(panelH);
@@ -160,16 +176,31 @@ export const BuilderWorkbench: React.FC = () => {
                 <datalist id="builder-endpoints">
                   {composed.endpoints.map((ep) => (<option key={ep} value={ep} />))}
                 </datalist>
-                {wires.map((wire, i) => (
-                  <div key={i} className="mt-1 grid grid-cols-[1fr_1fr_auto] gap-2">
-                    <input aria-label={`Wire ${i + 1} from`} list="builder-endpoints" placeholder="U1.9" value={wire.from}
-                      onChange={(e) => setWires((prev) => prev.map((w, j) => (j === i ? { ...w, from: e.target.value } : w)))} className={inputCls} />
-                    <input aria-label={`Wire ${i + 1} to`} list="builder-endpoints" placeholder="R4.1" value={wire.to}
-                      onChange={(e) => setWires((prev) => prev.map((w, j) => (j === i ? { ...w, to: e.target.value } : w)))} className={inputCls} />
-                    <Button onClick={() => setWires((prev) => prev.filter((_, j) => j !== i))}>Remove</Button>
+                {wires.map((wire) => (
+                  <div key={`${wire.from}-${wire.to}`} className="mt-1 flex items-center justify-between gap-2 text-sm">
+                    <span className="font-mono text-xs text-slate-800">{wire.from} → {wire.to}</span>
+                    <Button onClick={() => dispatch({ type: 'design.disconnect', from: wire.from, to: wire.to })}>Remove</Button>
                   </div>
                 ))}
-                <Button className="mt-2" onClick={() => setWires((prev) => [...prev, { from: '', to: '' }])}>Add wire</Button>
+                {draftWires.map((wire, i) => (
+                  <div key={i} className="mt-1 grid grid-cols-[1fr_1fr_auto_auto] gap-2">
+                    <input aria-label={`New wire ${i + 1} from`} list="builder-endpoints" placeholder="U1.9" value={wire.from}
+                      onChange={(e) => setDraftWires((prev) => prev.map((w, j) => (j === i ? { ...w, from: e.target.value } : w)))} className={inputCls} />
+                    <input aria-label={`New wire ${i + 1} to`} list="builder-endpoints" placeholder="R2.1" value={wire.to}
+                      onChange={(e) => setDraftWires((prev) => prev.map((w, j) => (j === i ? { ...w, to: e.target.value } : w)))} className={inputCls} />
+                    <Button disabled={wire.from.trim() === '' || wire.to.trim() === ''} onClick={() => connectDraft(i)}>Connect</Button>
+                    <Button onClick={() => setDraftWires((prev) => prev.filter((_, j) => j !== i))}>Discard</Button>
+                  </div>
+                ))}
+                <div className="mt-2 flex gap-2">
+                  <Button onClick={() => setDraftWires((prev) => [...prev, { from: '', to: '' }])}>Add wire</Button>
+                  <Button onClick={() => undoDesign()}>Undo</Button>
+                </div>
+                {lastResult && !lastResult.ok ? (
+                  <p role="alert" className="mt-1 text-xs leading-5 text-rose-700">
+                    {lastResult.blockers.map((b) => b.message).join(' ')}
+                  </p>
+                ) : null}
                 <p className="mt-1 text-xs text-slate-600">Endpoints are composed refs (see parts list). Wiring two rails together is blocked as a short.</p>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
