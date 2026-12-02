@@ -106,6 +106,20 @@ async function main() {
     await waitText('Loaded template (4 blocks', 'create-template-audit');
     await shot('hs-studio-create.png');
 
+    // 2d) MCP approval loop: propose (as MCP client) -> human approve -> apply.
+    const clickByText = (text) => evalText(`(() => {
+      const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === '${text}');
+      if (!b) return 'missing:${text}';
+      b.click();
+      return 'clicked:${text}';
+    })()`);
+    console.log(`MCP-PROPOSE: ${await clickByText('Propose as MCP client')}`);
+    await waitText('pending human approval', 'mcp-proposal-pending');
+    console.log(`MCP-APPROVE: ${await clickByText('Approve')}`);
+    await sleep(500);
+    console.log(`MCP-APPLY: ${await clickByText('Apply')}`);
+    await waitText('Applied proposal-', 'mcp-proposal-applied');
+
     // 3) Builder route hydrates with compose + firmware status.
     await send('Page.navigate', { url: `${BASE}/studio/builder` });
     await waitText('Builder Mode', 'builder-route');

@@ -7,6 +7,9 @@ import { PRODUCT_TEMPLATES } from '../../builder/templates';
 import { useDesignStore } from '../../store/designStore';
 import { useProjectStore } from '../../store/projectStore';
 import { BuilderWorkbench } from './BuilderWorkbench';
+import { BRINGUP_PROCEDURE_ID, generateBringupProcedure } from '../../builder/procedures';
+import { useRecordStore } from '../../store/recordStore';
+import { ProposalInbox } from './ProposalInbox';
 
 /**
  * Create: the front door. Pick a working template and you are designing;
@@ -15,6 +18,10 @@ import { BuilderWorkbench } from './BuilderWorkbench';
 export const CreateWorkbench: React.FC = () => {
   const dispatch = useDesignStore((s) => s.dispatch);
   const audit = useDesignStore((s) => s.audit);
+  const design = useDesignStore((s) => s.design);
+  const bundle = useRecordStore((s) => s.bundle);
+  const addProcedure = useRecordStore((s) => s.addProcedure);
+  const hasBringup = (bundle?.procedures ?? []).some((p) => p.id === BRINGUP_PROCEDURE_ID);
   const setActiveView = useProjectStore((s) => s.setActiveView);
   const [activeTemplate, setActiveTemplate] = React.useState<string>('sensor-node');
 
@@ -70,6 +77,20 @@ export const CreateWorkbench: React.FC = () => {
 
         <div className="mt-4 border-t border-slate-900 pt-1">
           <BuilderWorkbench />
+        </div>
+
+        <ProposalInbox />
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Button
+            disabled={hasBringup}
+            onClick={() => addProcedure(generateBringupProcedure(design.blockIds, bundle?.product.id))}
+          >
+            {hasBringup ? 'Bring-up procedure added' : 'Add guided bring-up test procedure'}
+          </Button>
+          <span className="text-xs leading-5 text-slate-600">
+            Rail measurements and steps derived from the blocks in this design; record runs in Build, Test &amp; Pack.
+          </span>
         </div>
 
         <p className="mt-2 flex items-center gap-1.5 text-xs leading-5 text-slate-600">
