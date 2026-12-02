@@ -4,10 +4,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Blocks, Download, Pin } from 'lucide-react';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
-import { Card, CardContent, CardHeader, CardTitle } from '../../ui/Card';
 import { BLOCKS, compose, generateFirmwareProject } from '../../builder/index';
 import { generatePanelDxf } from '../../builder/enclosureDxf';
-import { parseKiCadNetlist, parseDxf } from '../../import/index';
+import { parseKiCadNetlist, parseDxf, parseKiCadBoard } from '../../import/index';
+import { generateBoardDraft } from '../../builder/boardWriter';
+import { checkBoardEnclosureFit } from '../../checks/fit';
+import { BoardViewer } from '../../viewer2d/BoardViewer';
 import { runErc } from '../../checks/erc';
 import { sha256Hex } from '../../record/index';
 import { useRecordStore } from '../../store/recordStore';
@@ -111,6 +113,32 @@ export const BuilderWorkbench: React.FC = () => {
 
   const dxfParsed = useMemo(() => (dxfText === null ? null : parseDxf(dxfText)), [dxfText]);
 
+  const [boardW, setBoardW] = useState('70');
+  const [boardH, setBoardH] = useState('50');
+  const boardDraft = useMemo(
+    () => generateBoardDraft(composed.components, { widthMm: Number(boardW), heightMm: Number(boardH) }),
+    [composed, boardW, boardH],
+  );
+  const boardParsed = useMemo(
+    () => (boardDraft.ok ? parseKiCadBoard(boardDraft.boardText) : null),
+    [boardDraft],
+  );
+  const [encW, setEncW] = useState('');
+  const [encH, setEncH] = useState('');
+  const [encD, setEncD] = useState('');
+  const [fitClearance, setFitClearance] = useState('');
+  const [topH, setTopH] = useState('');
+  const [bottomH, setBottomH] = useState('');
+  const fitReady = [encW, encH, encD, fitClearance, topH, bottomH].every((v) => v.trim() !== '');
+  const fit = useMemo(() => (fitReady ? checkBoardEnclosureFit({
+    board: {
+      widthMm: Number(boardW), heightMm: Number(boardH), thicknessMm: 1.6,
+      maxComponentHeightTopMm: Number(topH), maxComponentHeightBottomMm: Number(bottomH),
+    },
+    enclosureInner: { widthMm: Number(encW), heightMm: Number(encH), depthMm: Number(encD) },
+    clearanceMm: Number(fitClearance),
+  }) : null), [fitReady, boardW, boardH, encW, encH, encD, fitClearance, topH, bottomH]);
+
   const onPin = async (): Promise<void> => {
     const files = [];
     if (composed.netlistText !== '') {
@@ -128,6 +156,24 @@ export const BuilderWorkbench: React.FC = () => {
         id: `file-${sha.slice(0, 16)}-panel.dxf`,
         name: 'panel.dxf', kind: 'other' as const, sha256: sha, sizeBytes: bytes.length,
       });
+    }
+    if (boardDraft.ok) {
+      const bytes = new TextEncoder().encode(boardDraft.boardText);
+      const sha = await sha256Hex(bytes);
+      files.push({
+        id: `file-${sha.slice(0, 16)}-board.kicad_pcb`,
+        name: 'board.kicad_pcb', kind: 'other' as const, sha256: sha, sizeBytes: bytes.length,
+      });
+    }
+    if (firmware.ok) {
+      for (const [name, text] of Object.entries(firmware.files)) {
+        const bytes = new TextEncoder().encode(text);
+        const sha = await sha256Hex(bytes);
+        files.push({
+          id: `file-${sha.slice(0, 16)}-${name.replace(/\//g, '-')}`,
+          name: name.replace(/\//g, '-'), kind: 'other' as const, sha256: sha, sizeBytes: bytes.length,
+        });
+      }
     }
     if (files.length === 0) {
       setPinMessage('Nothing to pin yet — compose blocks or generate the panel first.');
@@ -148,10 +194,10 @@ export const BuilderWorkbench: React.FC = () => {
           Generic passives carry no invented MPN, stock, or price.
         </p>
 
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader><CardTitle>1 · Pick blocks</CardTitle></CardHeader>
-            <CardContent>
+        <div className="mt-6 grid gap-10 lg:grid-cols-2">
+          <section aria-label="Pick blocks and wire">
+            <h2 className="border-b border-slate-900 pb-2 text-sm font-semibold text-slate-950">1 · Pick blocks &amp; wire</h2>
+            <div className="pt-3">
               <ul className="space-y-2">
                 {BLOCKS.map((block) => (
                   <li key={block.id}>
@@ -262,12 +308,12 @@ export const BuilderWorkbench: React.FC = () => {
                   ))}
                 </ul>
               ) : null}
-            </CardContent>
-          </Card>
+            </div>
+          </section>
 
-          <Card>
-            <CardHeader><CardTitle>2 · Enclosure panel (DXF)</CardTitle></CardHeader>
-            <CardContent>
+          <section aria-label="Enclosure panel">
+            <h2 className="border-b border-slate-900 pb-2 text-sm font-semibold text-slate-950">2 · Enclosure panel (DXF)</h2>
+            <div className="pt-3">
               <div className="grid grid-cols-3 gap-2">
                 <label className="text-sm"><span className="font-medium text-slate-800">Width mm</span>
                   <input value={panelW} onChange={(e) => setPanelW(e.target.value)} inputMode="decimal" className={inputCls} /></label>
@@ -303,9 +349,81 @@ export const BuilderWorkbench: React.FC = () => {
                 inputs exactly or it does not ship. Pin it with the netlist, then freeze both in
                 Import &amp; Freeze.
               </p>
-            </CardContent>
-          </Card>
+            </div>
+          </section>
         </div>
+        <section aria-label="Board placement draft" className="mt-10">
+          <h2 className="border-b border-slate-900 pb-2 text-sm font-semibold text-slate-950">3 · Board (placement draft, unrouted)</h2>
+          <div className="pt-3">
+            <div className="grid max-w-md grid-cols-2 gap-2">
+              <label className="text-sm"><span className="font-medium text-slate-800">Board width mm</span>
+                <input value={boardW} onChange={(e) => setBoardW(e.target.value)} inputMode="decimal" className={inputCls} /></label>
+              <label className="text-sm"><span className="font-medium text-slate-800">Board height mm</span>
+                <input value={boardH} onChange={(e) => setBoardH(e.target.value)} inputMode="decimal" className={inputCls} /></label>
+            </div>
+            {boardDraft.ok && boardParsed ? (
+              <div className="mt-3">
+                <Badge variant={boardParsed.ok ? 'success' : 'error'}>Parse-back {boardParsed.ok ? 'verified' : 'failed'}</Badge>
+                <span className="ml-2 text-xs tabular-nums text-slate-600">
+                  {boardDraft.placements.length} footprints placed on a deterministic grid
+                </span>
+                <BoardViewer result={boardParsed} title="board.kicad_pcb (placement draft)" />
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button icon={<Download className="h-3.5 w-3.5" />} onClick={() => download('board.kicad_pcb', boardDraft.boardText, 'text/plain')}>Download board.kicad_pcb</Button>
+                </div>
+                <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-600">
+                  This is a placement draft only: footprint positions are a starting grid, there are
+                  no tracks yet, and pad geometry comes from KiCad libraries when you open it there.
+                  Place, route, and run DRC in KiCad (or via kicad-cli through the bridge) before
+                  ordering. Pin generated files above include this board.
+                </p>
+              </div>
+            ) : (
+              <ul className="mt-3 space-y-1">
+                {boardDraft.blockers.map((b) => (
+                  <li key={b.code} className="text-xs leading-5 text-rose-700">[{b.code}] {b.message}</li>
+                ))}
+              </ul>
+            )}
+
+            <h3 className="mt-6 text-sm font-semibold text-slate-950">Enclosure fit</h3>
+            <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-600">
+              Enter your enclosure inner dimensions and tallest component heights (from datasheets —
+              nothing is guessed). Board thickness is taken as 1.6 mm, matching the generated file.
+            </p>
+            <div className="mt-2 grid max-w-2xl grid-cols-3 gap-2">
+              <label className="text-sm"><span className="font-medium text-slate-800">Inner W mm</span>
+                <input value={encW} onChange={(e) => setEncW(e.target.value)} inputMode="decimal" className={inputCls} /></label>
+              <label className="text-sm"><span className="font-medium text-slate-800">Inner H mm</span>
+                <input value={encH} onChange={(e) => setEncH(e.target.value)} inputMode="decimal" className={inputCls} /></label>
+              <label className="text-sm"><span className="font-medium text-slate-800">Inner depth mm</span>
+                <input value={encD} onChange={(e) => setEncD(e.target.value)} inputMode="decimal" className={inputCls} /></label>
+              <label className="text-sm"><span className="font-medium text-slate-800">Clearance mm</span>
+                <input value={fitClearance} onChange={(e) => setFitClearance(e.target.value)} inputMode="decimal" className={inputCls} /></label>
+              <label className="text-sm"><span className="font-medium text-slate-800">Tallest top part mm</span>
+                <input value={topH} onChange={(e) => setTopH(e.target.value)} inputMode="decimal" className={inputCls} /></label>
+              <label className="text-sm"><span className="font-medium text-slate-800">Tallest bottom part mm</span>
+                <input value={bottomH} onChange={(e) => setBottomH(e.target.value)} inputMode="decimal" className={inputCls} /></label>
+            </div>
+            {fit ? (
+              <div className="mt-3">
+                <Badge variant={fit.ok ? 'success' : 'error'}>Fit {fit.ok ? 'OK' : 'Blocked'}</Badge>
+                <span className="ml-2 text-xs tabular-nums text-slate-600">
+                  margins X {fit.margins.xMm.toFixed(2)} · Y {fit.margins.yMm.toFixed(2)} · top {fit.margins.topMm.toFixed(2)} mm
+                </span>
+                {fit.blockers.length > 0 ? (
+                  <ul className="mt-1 space-y-1">
+                    {fit.blockers.map((b) => (
+                      <li key={b.code + b.message} className="text-xs leading-5 text-rose-700">[{b.code}] {b.message}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs leading-5 text-slate-600">Fill all six fields to run the fit check.</p>
+            )}
+          </div>
+        </section>
       </div>
     </section>
   );
