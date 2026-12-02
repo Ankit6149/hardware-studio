@@ -52,3 +52,21 @@ Marks a pending proposal rejected without changing engineering state.
 ## Not exposed as autonomous MCP mutations
 
 Direct component deletion, release publication, fabrication approval, firmware build/flash claims, broad project-array replacement, and unrestricted CAD/EDA mutations are not normal V1 MCP tools. Those operations require domain-specific product actions and evidence/approval boundaries before they can safely be widened.
+
+## Design operation tools (Builder/Create, in-app)
+
+The design operation layer (`src/ops/designOps.ts`, descriptors in
+`src/mcp/designTools.ts`) adds:
+
+- `design_get_state` - current Builder blocks, wires, panel (read-only).
+- `design_propose_operation` - dry-run validated proposal; never mutates.
+- `design_list_proposals` - proposal queue with review status.
+- `design_apply_proposal` - applies ONLY a host-approved proposal;
+  approval is consumed once and replay is rejected. There is deliberately
+  no approval tool: approval happens in the studio Proposal Inbox
+  (Create surface) by a human, matching SECURITY.md.
+
+Applied operations dispatch through the same store the UI uses, with
+actor recorded as `mcp` in the design audit log. Wiring these
+descriptors into the stdio server transport is the remaining step;
+the boundary logic and tests already live in `src/mcp/designTools.ts`.

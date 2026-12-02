@@ -83,10 +83,16 @@ re-parsed and ERC-checked live:
 - **Viewers fed only by your files** — Gerber layers rendered from parsed
   primitives, KiCad board outlines/footprints/tracks, GLB 3D models, and
   real STEP geometry via OpenCascade (WASM). No fallback geometry.
-- **Builder Mode** — compose verified ESP32-C3 blocks (USB-C power, 3V3
-  regulator, LEDs, I2C sensor, buttons) with signal wiring into a KiCad
-  netlist + BOM and laser-ready enclosure DXF. Invalid compositions
-  refuse netlists.
+- **Create Mode (build it here)** — start from a working template, pick
+  verified ESP32-C3 blocks, wire signals by clicking pins on a visual
+  canvas, and generate a KiCad netlist + BOM, an unrouted `.kicad_pcb`
+  placement draft (parse-back verified), a laser-ready enclosure DXF,
+  a live board↔enclosure fit check, and a PlatformIO firmware skeleton.
+  Every change is a typed, audited, undoable operation; invalid wiring
+  is refused before a netlist exists.
+- **MCP design tools with human approval** — AI/MCP clients can read the
+  design and propose operations, but cannot approve their own proposals.
+  You approve in the studio inbox; approval is consumed once on apply.
 - **Local bridge** — authenticated loopback bridge for PlatformIO
   build/flash/monitor with explicit approval tokens and per-unit firmware
   stamping.
