@@ -40,6 +40,28 @@ describe('board placement draft writer', () => {
     }
   });
 
+  it('refuses a single component when either emitted outline cannot contain the grid origin', () => {
+    const component = composed.components.slice(0, 1);
+    expect(component).toHaveLength(1);
+    for (const board of [
+      { widthMm: 1, heightMm: 1 },
+      { widthMm: 6, heightMm: 50 },
+      { widthMm: 70, heightMm: 6 },
+      { widthMm: 6.0004, heightMm: 50 },
+      { widthMm: 70, heightMm: 6.0004 },
+    ]) {
+      const draft = generateBoardDraft(component, board);
+      expect(draft.ok).toBe(false);
+      expect(draft.placements).toEqual([]);
+      expect(draft.boardText).toBe('');
+      expect(draft.blockers[0]?.code).toBe('board-too-small');
+    }
+    const valid = generateBoardDraft(component, { widthMm: 7, heightMm: 7 });
+    expect(valid.ok).toBe(true);
+    expect(valid.placements[0]?.xMm).toBeLessThan(7);
+    expect(valid.placements[0]?.yMm).toBeLessThan(7);
+  });
+
   it('labels itself unrouted and refuses empty or too-small boards', () => {
     expect(generateBoardDraft([], { widthMm: 70, heightMm: 50 }).ok).toBe(false);
     const tiny = generateBoardDraft(composed.components, { widthMm: 20, heightMm: 15 });
