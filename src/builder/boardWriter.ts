@@ -52,8 +52,15 @@ export function generateBoardDraft(
     return { ok: false, blockers: [{ code: 'no-components', message: 'Compose blocks first — there is nothing to place.' }], placements: [], boardText: '' };
   }
 
-  const cols = Math.max(1, Math.floor((board.widthMm - MARGIN_MM) / CELL_W_MM));
-  const rows = Math.max(1, Math.floor((board.heightMm - MARGIN_MM) / CELL_H_MM));
+  // Compare against the serialized outline as well as the input dimensions:
+  // a grid origin at the margin must be strictly inside the emitted board.
+  const gridSlots = (extentMm: number, cellMm: number): number => {
+    const outlineMm = Number(num(extentMm));
+    if (outlineMm <= MARGIN_MM) return 0;
+    return Math.max(1, Math.floor((outlineMm - MARGIN_MM) / cellMm));
+  };
+  const cols = gridSlots(board.widthMm, CELL_W_MM);
+  const rows = gridSlots(board.heightMm, CELL_H_MM);
   if (cols * rows < components.length) {
     blockers.push({
       code: 'board-too-small',
